@@ -261,10 +261,12 @@ function filterTargets() {
   for (const l of $("tlist").children)
     l.hidden = q && !l.dataset.name.includes(q);
 }
-const countTargets = () =>
+const countTargets = () => (
+  describeCam(),
   ($("tCount").textContent = targetNames.length
     ? `${config.targets.filter((n) => targetNames.includes(n)).length} of ${targetNames.length} in use`
-    : "waiting for the avatar");
+    : "waiting for the avatar")
+);
 function useTargets(names) {
   for (const n of config.targets) if (!names.includes(n)) setInfluence(n, 0);
   config.targets = names;
@@ -964,15 +966,416 @@ $("sGate").addEventListener("input", () => {
 });
 drawMeter();
 
+// ---------------------------------------------------------------- webcam (MediaPipe face tracking) -> the avatar's morph targets
+// MediaPipe's face landmarker scores the 52 ARKit blendshapes, which are the names Ready Player Me avatars use for their
+// morph targets, so a target with one of those names simply follows the matching score. It is loaded from a CDN when you
+// start the webcam (change these three constants to self-host it); `globalThis.__mediapipeLoader` can replace the import.
+const MP_VERSION = "0.10.14";
+const MP_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
+const MP_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
+const MP_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const ARKIT = new Set(
+  (
+    "browDownLeft browDownRight browInnerUp browOuterUpLeft browOuterUpRight cheekPuff cheekSquintLeft cheekSquintRight eyeBlinkLeft eyeBlinkRight " +
+    "eyeLookDownLeft eyeLookDownRight eyeLookInLeft eyeLookInRight eyeLookOutLeft eyeLookOutRight eyeLookUpLeft eyeLookUpRight eyeSquintLeft eyeSquintRight eyeWideLeft eyeWideRight " +
+    "jawForward jawLeft jawOpen jawRight mouthClose mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel mouthLeft mouthLowerDownLeft mouthLowerDownRight " +
+    "mouthPressLeft mouthPressRight mouthPucker mouthRight mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight mouthStretchLeft mouthStretchRight " +
+    "mouthUpperUpLeft mouthUpperUpRight noseSneerLeft noseSneerRight tongueOut"
+  ).split(" "),
+);
+const cam = {
+  on: false,
+  busy: false,
+  stream: null,
+  landmarker: null,
+  raf: 0,
+  lastTime: -1,
+  values: {},
+  countdown: 0,
+};
+const camPrefs = {
+  mirror: true,
+  smooth: 0.3,
+  gain: 1,
+  head: false,
+  headGain: 1,
+  ...(() => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem("samuel-morphtargets-webcam")) || {}
+      );
+    } catch {
+      return {};
+    }
+  })(),
+};
+const saveCamPrefs = () => {
+  try {
+    localStorage.setItem(
+      "samuel-morphtargets-webcam",
+      JSON.stringify(camPrefs),
+    );
+  } catch {}
+};
+const swapSide = (name) =>
+  name
+    .replace(/Left$/, "\u0001")
+    .replace(/Right$/, "Left")
+    .replace(/\u0001$/, "Right"); // your left is the avatar's right in a mirror
+$("camMirror").checked = camPrefs.mirror;
+$("camSmooth").value = camPrefs.smooth;
+$("camGain").value = camPrefs.gain;
+$("camHead").checked = camPrefs.head;
+$("camHeadGain").value = camPrefs.headGain;
+function showCamPrefs() {
+  $("vCamSmooth").textContent = Number(camPrefs.smooth).toFixed(2);
+  $("vCamGain").textContent = Number(camPrefs.gain).toFixed(1) + "×";
+  $("camVideo").style.transform = camPrefs.mirror ? "scaleX(-1)" : "";
+  $("vCamHeadGain").textContent = Number(camPrefs.headGain).toFixed(1) + "×";
+}
+showCamPrefs();
+$("camMirror").addEventListener("change", () => {
+  camPrefs.mirror = $("camMirror").checked;
+  saveCamPrefs();
+  showCamPrefs();
+  describeCam();
+});
+$("camSmooth").addEventListener("input", () => {
+  camPrefs.smooth = Number($("camSmooth").value);
+  saveCamPrefs();
+  showCamPrefs();
+});
+$("camGain").addEventListener("input", () => {
+  camPrefs.gain = Number($("camGain").value);
+  saveCamPrefs();
+  showCamPrefs();
+});
+
+// Head rotation: MediaPipe also returns the pose of the face as a 4x4 matrix. Its rotation becomes yaw, pitch and roll, which
+// turn the avatar's Head bone (60%) and Neck bone (40%) away from their rest pose. When there is no neck bone, the head takes all.
+let headBones = []; // [{ bone, rest: quaternion, share }]
+avatarEl.addEventListener("model-loaded", () => {
+  headBones = [];
+  const found = {};
+  avatarEl.object3D.traverse((o) => {
+    if (o.isBone) {
+      const n = o.name.toLowerCase();
+      if ((n === "head" || n === "neck") && !found[n]) found[n] = o;
+    }
+  });
+  if (found.head)
+    headBones.push({
+      bone: found.head,
+      rest: found.head.quaternion.clone(),
+      share: found.neck ? 0.6 : 1,
+    });
+  if (found.neck)
+    headBones.push({
+      bone: found.neck,
+      rest: found.neck.quaternion.clone(),
+      share: found.head ? 0.4 : 1,
+    });
+});
+const head = {
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  zero: { yaw: 0, pitch: 0, roll: 0 },
+  seen: false,
+};
+function matrixAngles(m) {
+  // column-major 4x4 -> yaw (about y), pitch (about x), roll (about z), applied in that order
+  const col = (c) => {
+    const x = m[c * 4],
+      y = m[c * 4 + 1],
+      z = m[c * 4 + 2],
+      n = Math.hypot(x, y, z) || 1;
+    return [x / n, y / n, z / n];
+  }; // the matrix includes a scale
+  const c0 = col(0),
+    c1 = col(1),
+    c2 = col(2),
+    R = (row, c) => [c0, c1, c2][c][row];
+  return {
+    yaw: Math.atan2(R(0, 2), R(2, 2)),
+    pitch: Math.asin(-clamp(R(1, 2), -1, 1)),
+    roll: Math.atan2(R(1, 0), R(1, 1)),
+  };
+}
+function updateHead(matrix) {
+  if (!matrix || matrix.length < 16) return;
+  const raw = matrixAngles(matrix),
+    k = 1 - clamp(camPrefs.smooth, 0, 0.95),
+    s = camPrefs.mirror ? -1 : 1; // a mirror turns the same way you do on screen, so yaw and roll flip
+  const target = { yaw: s * raw.yaw, pitch: raw.pitch, roll: s * raw.roll };
+  for (const key of ["yaw", "pitch", "roll"])
+    head[key] = head.seen
+      ? head[key] + (target[key] - head[key]) * k
+      : target[key];
+  head.seen = true;
+  if (camPrefs.head && !testing) applyHead();
+  $("camHeadInfo").textContent = camPrefs.head
+    ? `yaw ${((head.yaw - head.zero.yaw) * 57.3).toFixed(0)}° · pitch ${((head.pitch - head.zero.pitch) * 57.3).toFixed(0)}° · roll ${((head.roll - head.zero.roll) * 57.3).toFixed(0)}°`
+    : "";
+}
+function applyHead() {
+  const THREE = globalThis.AFRAME?.THREE;
+  if (!THREE || !headBones.length) return;
+  const g = camPrefs.headGain,
+    limit = 1.2; // about 70 degrees
+  const euler = new THREE.Euler(
+    clamp((head.pitch - head.zero.pitch) * g, -limit, limit),
+    clamp((head.yaw - head.zero.yaw) * g, -limit, limit),
+    clamp((head.roll - head.zero.roll) * g, -limit, limit),
+    "YXZ",
+  );
+  for (const { bone, rest, share } of headBones) {
+    const part = new THREE.Euler(
+      euler.x * share,
+      euler.y * share,
+      euler.z * share,
+      "YXZ",
+    );
+    bone.quaternion
+      .copy(rest)
+      .premultiply(new THREE.Quaternion().setFromEuler(part));
+  }
+}
+function resetHead() {
+  for (const { bone, rest } of headBones) bone.quaternion.copy(rest);
+}
+$("camHead").addEventListener("change", () => {
+  camPrefs.head = $("camHead").checked;
+  saveCamPrefs();
+  if (camPrefs.head) {
+    if (head.seen) applyHead();
+  } else {
+    resetHead();
+    $("camHeadInfo").textContent = "";
+  }
+});
+$("camHeadGain").addEventListener("input", () => {
+  camPrefs.headGain = Number($("camHeadGain").value);
+  saveCamPrefs();
+  showCamPrefs();
+  if (cam.on && camPrefs.head) applyHead();
+});
+$("camRecenter").addEventListener("click", () => {
+  head.zero = { yaw: head.yaw, pitch: head.pitch, roll: head.roll };
+  if (camPrefs.head) applyHead();
+});
+$("camMirror").addEventListener("change", () => {
+  head.seen = false;
+  head.zero = { yaw: 0, pitch: 0, roll: 0 };
+}); // the angles flip sign: start again
+
+function describeCam() {
+  // which of the chosen morph targets the webcam can drive
+  const used = config.targets.filter((n) => targetNames.includes(n)),
+    driven = used.filter((n) => ARKIT.has(n)),
+    rest = used.filter((n) => !ARKIT.has(n));
+  $("camInfo").textContent = !used.length
+    ? ""
+    : `${driven.length} of the ${used.length} chosen morph targets follow the webcam.` +
+      (rest.length ? ` No webcam equivalent for: ${rest.join(", ")}.` : "");
+}
+async function refreshCams() {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  const select = $("cam"),
+    current = select.value;
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (d) => d.kind === "videoinput",
+  );
+  select.replaceChildren(new Option("default camera", ""));
+  devices.forEach((d, i) =>
+    select.append(new Option(d.label || `camera ${i + 1}`, d.deviceId)),
+  );
+  select.value = devices.some((d) => d.deviceId === current) ? current : "";
+}
+navigator.mediaDevices?.addEventListener?.("devicechange", refreshCams);
+refreshCams();
+
+async function startCam() {
+  if (cam.on || cam.busy || testing) return;
+  cam.busy = true;
+  refreshButtons();
+  setStatus("loading face tracking…");
+  try {
+    const mp = await (globalThis.__mediapipeLoader
+      ? globalThis.__mediapipeLoader()
+      : import(MP_MODULE));
+    const fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM);
+    const make = (delegate) =>
+      mp.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MP_MODEL, delegate },
+        runningMode: "VIDEO",
+        numFaces: 1,
+        outputFaceBlendshapes: true,
+        outputFacialTransformationMatrixes: true,
+      });
+    try {
+      cam.landmarker = await make("GPU");
+    } catch {
+      cam.landmarker = await make("CPU");
+    }
+    const video = { width: { ideal: 640 }, height: { ideal: 480 } };
+    if ($("cam").value) video.deviceId = { exact: $("cam").value };
+    cam.stream = await navigator.mediaDevices.getUserMedia({
+      video,
+      audio: false,
+    });
+    const el = $("camVideo");
+    el.srcObject = cam.stream;
+    el.style.display = "block";
+    await el.play();
+    refreshCams();
+    cam.on = true;
+    cam.lastTime = -1;
+    cam.values = {};
+    $("camStart").textContent = "stop webcam";
+    setStatus("webcam on: make a face");
+    describeCam();
+    camLoop();
+  } catch (error) {
+    console.error(error);
+    setStatus("couldn't start the webcam: " + error.message, true);
+    stopCam();
+  } finally {
+    cam.busy = false;
+    refreshButtons();
+  }
+}
+function stopCam() {
+  cam.on = false;
+  cancelAnimationFrame(cam.raf);
+  clearInterval(cam.countdown);
+  cam.countdown = 0;
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  try {
+    cam.landmarker?.close();
+  } catch {}
+  cam.landmarker = null;
+  resetHead();
+  head.seen = false;
+  $("camHeadInfo").textContent = "";
+  const el = $("camVideo");
+  el.srcObject = null;
+  el.style.display = "none";
+  $("camStart").textContent = "start webcam";
+  $("camState").textContent = "";
+  if (!testing) applyPose(selected()?.targets ?? {}); // back to the selected map's pose
+  setStatus("ready");
+  refreshButtons();
+}
+function camLoop() {
+  if (!cam.on) return;
+  cam.raf = requestAnimationFrame(camLoop);
+  const el = $("camVideo");
+  if (el.readyState < 2 || el.currentTime === cam.lastTime) return;
+  cam.lastTime = el.currentTime;
+  let result;
+  try {
+    result = cam.landmarker.detectForVideo(el, performance.now());
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+  const categories = result?.faceBlendshapes?.[0]?.categories;
+  if (!categories) {
+    if (!cam.countdown) $("camState").textContent = "no face found";
+    return;
+  }
+  if (!cam.countdown && $("camState").textContent === "no face found")
+    $("camState").textContent = "";
+  updateHead(result.facialTransformationMatrixes?.[0]?.data);
+  const raw = {};
+  for (const c of categories)
+    if (ARKIT.has(c.categoryName))
+      raw[camPrefs.mirror ? swapSide(c.categoryName) : c.categoryName] =
+        c.score;
+  const k = 1 - clamp(camPrefs.smooth, 0, 0.95);
+  for (const name of config.targets) {
+    if (!(name in raw) || !targetNames.includes(name)) continue;
+    const target = clamp(raw[name] * camPrefs.gain, 0, 1);
+    cam.values[name] =
+      (cam.values[name] ?? target) +
+      (target - (cam.values[name] ?? target)) * k;
+    if (!testing) setInfluence(name, cam.values[name]);
+  }
+}
+function captureCam() {
+  // the pose the avatar shows now becomes the selected map's sliders
+  const map = selected();
+  if (!map || !cam.on) return;
+  let count = 0;
+  for (const name of config.targets) {
+    if (!(name in cam.values)) continue;
+    const v = Math.round(cam.values[name] * 1000) / 1000;
+    if (v < 0.0005) delete map.targets[name];
+    else map.targets[name] = v;
+    count++;
+  }
+  renderEditor();
+  changed();
+  setStatus(
+    count
+      ? `captured ${count} morph target${count === 1 ? "" : "s"} into "${map.name}"`
+      : "nothing to capture yet: no face has been tracked",
+    !count,
+  );
+}
+function captureCamIn(seconds) {
+  // time to look at the camera instead of the screen
+  if (cam.countdown) {
+    clearInterval(cam.countdown);
+    cam.countdown = 0;
+    $("camState").textContent = "";
+    $("camCaptureIn").textContent = "…in 3 seconds";
+    return;
+  }
+  let left = seconds;
+  $("camCaptureIn").textContent = "cancel";
+  const tick = () => {
+    if (left > 0) {
+      $("camState").textContent = `capturing in ${left}…`;
+      left--;
+      return;
+    }
+    clearInterval(cam.countdown);
+    cam.countdown = 0;
+    $("camState").textContent = "";
+    $("camCaptureIn").textContent = "…in 3 seconds";
+    captureCam();
+  };
+  tick();
+  cam.countdown = setInterval(tick, 1000);
+}
+$("camStart").addEventListener("click", () =>
+  cam.on ? stopCam() : startCam(),
+);
+$("camCapture").addEventListener("click", captureCam);
+$("camCaptureIn").addEventListener("click", () => captureCamIn(3));
+window.addEventListener("pagehide", () => {
+  if (cam.on) stopCam();
+});
+
 function refreshButtons() {
   const ready =
     Boolean(samuel) &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
     Boolean(window.AudioWorkletNode);
   $("rec").disabled = !ready || testing;
-  $("test").disabled = !ready || recording;
   $("mic").disabled = Boolean(mic);
   $("useFrame").disabled = !selected() || cursor < 0 || recording;
+  $("camStart").disabled =
+    cam.busy || (testing && !cam.on) || !navigator.mediaDevices?.getUserMedia;
+  $("cam").disabled = cam.on || cam.busy;
+  $("camCapture").disabled = !cam.on || !selected();
+  $("camRecenter").disabled = !cam.on;
+  $("camCaptureIn").disabled = !cam.on || !selected();
+  $("test").disabled = !ready || recording || cam.on; // the webcam and test mode both drive the avatar
 }
 refreshButtons();
 

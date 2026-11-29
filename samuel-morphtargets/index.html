@@ -331,6 +331,108 @@
         <div id="sliders"></div>
       </section>
 
+      <section class="card" id="camCard">
+        <h2>Set the sliders with your webcam</h2>
+        <p class="hint">
+          Instead of dragging every slider, make the face you want in front of
+          your webcam. Google's
+          <a
+            href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"
+            target="_blank"
+            >MediaPipe</a
+          >
+          face tracking (it runs in your browser, nothing is uploaded) scores
+          about 50 expressions such as <code>jawOpen</code> or
+          <code>mouthSmileLeft</code>; every morph target with one of those
+          names follows your face, and the avatar moves live. Then capture the
+          pose into the selected map. Targets without a webcam equivalent (such
+          as the visemes) keep their sliders.
+        </p>
+        <div class="row">
+          <select id="cam" title="camera">
+            <option value="">default camera</option>
+          </select>
+          <button id="camStart">start webcam</button>
+          <label
+            title="the avatar acts like your reflection: your left side drives the avatar's right"
+            ><input type="checkbox" id="camMirror" checked /> mirror (swap left
+            and right)</label
+          >
+        </div>
+        <div class="set">
+          <span>smoothing</span
+          ><input
+            id="camSmooth"
+            type="range"
+            min="0"
+            max="0.9"
+            step="0.05"
+            value="0.3"
+          /><b id="vCamSmooth"></b>
+        </div>
+        <div class="set">
+          <span>exaggerate</span
+          ><input
+            id="camGain"
+            type="range"
+            min="0.5"
+            max="3"
+            step="0.1"
+            value="1"
+          /><b id="vCamGain"></b>
+        </div>
+        <div class="row">
+          <label
+            title="turn the avatar's head (and a little of the neck) with your own head"
+            ><input type="checkbox" id="camHead" /> rotate the head</label
+          >
+          <button
+            id="camRecenter"
+            title="treat the way you are facing now as straight ahead"
+            disabled
+          >
+            recenter
+          </button>
+          <span
+            id="camHeadInfo"
+            class="mute"
+            style="font-variant-numeric: tabular-nums"
+          ></span>
+        </div>
+        <div class="set">
+          <span>head rotation</span
+          ><input
+            id="camHeadGain"
+            type="range"
+            min="0.2"
+            max="2"
+            step="0.1"
+            value="1"
+          /><b id="vCamHeadGain"></b>
+        </div>
+        <div class="row">
+          <button id="camCapture" disabled>
+            Capture this pose into the selected map
+          </button>
+          <button id="camCaptureIn" disabled>…in 3 seconds</button>
+          <span id="camState" class="mute"></span>
+        </div>
+        <video
+          id="camVideo"
+          playsinline
+          muted
+          style="
+            display: none;
+            width: 220px;
+            max-width: 100%;
+            border-radius: 8px;
+            background: #000;
+            margin-top: 8px;
+          "
+        ></video>
+        <p id="camInfo" class="hint"></p>
+      </section>
+
       <section class="card">
         <h2>Capture the input from your voice</h2>
         <div class="row">
