@@ -319,6 +319,22 @@
         margin: 8px 0 0;
         font-size: 12px;
       }
+      #typoScroller {
+        overflow-x: auto;
+        margin-top: 10px;
+        padding-bottom: 6px;
+        position: relative;
+      }
+      #typoStage {
+        position: relative;
+        min-width: 100%;
+      }
+      #typoCard .row {
+        flex-wrap: wrap;
+      }
+      .mute {
+        color: var(--mute);
+      }
       #results {
         display: flex;
         flex-direction: column;
@@ -445,6 +461,14 @@
             ><input type="checkbox" id="hearPitch" checked /> hear pitch while
             dragging</label
           ><label
+            title="hold the phoneme's sound while you press or drag a block, a word label or a letter"
+            ><input type="checkbox" id="hearDrag" checked /> hear phonemes while
+            clicking/dragging</label
+          ><label
+            title="sound each phoneme as the mouse moves across its block or letter"
+            ><input type="checkbox" id="hearHover" /> hear phonemes on
+            hover</label
+          ><label
             >auto pitch
             <select id="pitchMode">
               <option value="hold">hold last manual</option>
@@ -476,6 +500,50 @@
           plays the selected word, Shift+Space plays the whole phrase, click a
           word's name to play it, arrow keys move the selection (left/right) or
           nudge intensity (up/down), and Shift+up/down nudges pitch.
+        </p>
+      </section>
+      <section class="card" id="typoCard">
+        <div class="row">
+          <b>Phonetic typography</b
+          ><span class="mute" id="typoNote"
+            >letters take the time of their phonemes (width) and their intensity
+            (height)</span
+          >
+          <label
+            >height from
+            <select id="typoHeight">
+              <option value="intensity">intensity</option>
+              <option value="pitch">pitch</option>
+              <option value="fixed">fixed</option>
+            </select></label
+          >
+          <label
+            title="capitals all have the same height, so heights compare more easily"
+            ><input type="checkbox" id="typoUpper" /> UPPERCASE</label
+          >
+          <label><input type="checkbox" id="typoIpa" /> IPA</label>
+          <label
+            >size
+            <input type="range" id="typoSize" min="90" max="320" step="10"
+          /></label>
+          <button id="typoDownload">download SVG</button>
+          <label><input type="checkbox" id="typoOn" checked /> show</label>
+        </div>
+        <div id="typoScroller"><div id="typoStage"></div></div>
+        <p class="hint">
+          Each word's letters are matched to its phonemes (so "sh" is one
+          stretch, the silent "e" in "make" is dimmed and rides along with the
+          "k"). A letter spans the time its phonemes last, and its height
+          follows their intensity or their pitch (your choice; with pitch,
+          dragging up or down pins a pitch like the pitch lane does); edit holds
+          and intensities in the timeline above and this view follows. A yellow
+          dot above a letter means its pitch was set by hand; click the dot to
+          delete it. Click a letter to play its word. Drag a letter sideways to
+          stretch or squash it (the hold of its last phoneme), and up or down to
+          change the intensity, as with the blocks above; the thin bar at its
+          right edge, or holding Shift while you drag, changes only the duration
+          (not the intensity or pitch). The view scrolls and zooms with the
+          timeline.
         </p>
       </section>
       <div id="results">
@@ -566,6 +634,8 @@
     </main>
     <script src="./src/script.js"></script>
     <script src="./src/timeline.js"></script>
+    <script src="./src/align.js"></script>
+    <script src="./src/typography.js"></script>
     <script src="./src/persist.js"></script>
     <script src="./src/send.js"></script>
   </body>
