@@ -214,7 +214,55 @@ $("avatarFile").addEventListener("change", () => {
   if (f) loadAvatar(URL.createObjectURL(f));
 });
 
+// Preview: hold a target's eye button to see that morph target alone (1, with every other target at 0); letting go restores the pose.
+// While it is held nothing else (sliders, test mode, webcam, follow) may change the avatar.
+let previewName = null;
+function previewStart(name, button) {
+  if (previewName !== null) return;
+  previewName = name;
+  button?.classList.add("on");
+  for (const n of targetNames)
+    for (const mesh of morphMeshes) {
+      const i = mesh.morphTargetDictionary[n];
+      if (i !== undefined) mesh.morphTargetInfluences[i] = n === name ? 1 : 0;
+    }
+}
+function previewEnd(button) {
+  if (previewName === null) return;
+  previewName = null;
+  button?.classList.remove("on");
+  for (const n of targetNames) setInfluence(n, 0);
+  applyPose(selected()?.targets ?? {});
+}
+function previewButton(name) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pv";
+  b.textContent = "👁";
+  b.title = `hold to preview ${name}: it goes to 1 and every other target to 0`;
+  const end = () => previewEnd(b);
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    b.setPointerCapture?.(e.pointerId);
+    previewStart(name, b);
+  });
+  b.addEventListener("pointerup", end);
+  b.addEventListener("pointercancel", end);
+  b.addEventListener("lostpointercapture", end);
+  b.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+      e.preventDefault();
+      previewStart(name, b);
+    }
+  });
+  b.addEventListener("keyup", (e) => {
+    if (e.key === " " || e.key === "Enter") end();
+  });
+  b.addEventListener("blur", end);
+  return b;
+}
 function setInfluence(name, value) {
+  if (previewName !== null) return;
   for (const mesh of morphMeshes) {
     const i = mesh.morphTargetDictionary[name];
     if (i !== undefined) mesh.morphTargetInfluences[i] = value;
@@ -250,8 +298,11 @@ function renderTargets() {
       countTargets();
     });
     label.append(box, " " + name);
-    label.dataset.name = name.toLowerCase();
-    list.append(label);
+    const row = document.createElement("div");
+    row.className = "trow";
+    row.dataset.name = name.toLowerCase();
+    row.append(label, previewButton(name));
+    list.append(row);
   }
   filterTargets();
   countTargets();
@@ -279,6 +330,9 @@ $("tFilter").addEventListener("input", filterTargets);
 $("tMouth").addEventListener("click", () =>
   useTargets(presetTargets(/mouth|jaw|viseme|tongue/i)),
 );
+$("tMediaPipe").addEventListener("click", () =>
+  useTargets(targetNames.filter((n) => ARKIT.has(n))),
+); // ARKIT: the names MediaPipe scores (defined with the webcam code)
 $("tAll").addEventListener("click", () => useTargets([...targetNames]));
 $("tNone").addEventListener("click", () => useTargets([]));
 
@@ -448,12 +502,20 @@ function renderEditor() {
       range.value = number.value = v;
       if (Math.abs(v) < 0.0005) delete map.targets[name];
       else map.targets[name] = v;
+      reset.disabled = Math.abs(v) < 0.0005;
       setInfluence(name, v);
       changed();
     };
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "pv";
+    reset.textContent = "↺";
+    reset.title = `reset ${name} to 0`;
+    reset.disabled = !map.targets[name];
+    reset.addEventListener("click", () => set({ target: { value: 0 } }));
     range.addEventListener("input", set);
     number.addEventListener("input", set);
-    row.append(text, range, number);
+    row.append(text, range, number, previewButton(name), reset);
     box.append(row);
   }
   if (!config.targets.length) {
@@ -493,7 +555,14 @@ function frameMessage(p) {
     tractLength: 44,
   };
 }
-let soundTimer = 0;
+const resetPose = () =>
+  toPT({
+    lastKeyframe: true,
+    "backConstriction.index": 10.5,
+    "backConstriction.diameter": 5,
+  }); // what every pose needs first: Pink Trombone drops what it was playing and takes the fixed back constriction
+let soundTimer = 0,
+  pressedAt = 0;
 function holdPose(p, ms) {
   // sustain one articulation pose for a moment, then silence
   clearTimeout(soundTimer);
@@ -502,11 +571,7 @@ function holdPose(p, ms) {
 }
 function playMapSound(map) {
   if (!map?.input) return;
-  toPT({
-    lastKeyframe: true,
-    "backConstriction.index": 10.5,
-    "backConstriction.diameter": 5,
-  });
+  resetPose();
   holdPose(
     { ...map.input, intensity: Math.max(map.input.intensity ?? 0, 0.7) },
     800,
@@ -540,9 +605,9 @@ async function startMic(handler) {
     // raw microphone: echo cancellation, noise suppression, auto gain and voice isolation would mute quiet sounds
     const audio = {
       echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
+      // noiseSuppression: false,
+      // autoGainControl: false,
+      // voiceIsolation: false,
       channelCount: 1,
     };
     if ($("mic").value) audio.deviceId = { exact: $("mic").value };
@@ -701,16 +766,22 @@ let scrubbing = false;
 cap.addEventListener("mousedown", (e) => {
   if (recording || !frames.length) return;
   scrubbing = true;
+  pressedAt = performance.now();
+  if ($("hear").checked) resetPose();
   showFrame(frameAt(e), true);
 });
 window.addEventListener("mousemove", (e) => {
   if (scrubbing) showFrame(frameAt(e), true);
 });
 window.addEventListener("mouseup", () => {
+  // a quick click would otherwise be silenced before it is audible: keep the sound for at least 300 ms
   if (!scrubbing) return;
   scrubbing = false;
   clearTimeout(soundTimer);
-  toPT({ intensity: 0 });
+  soundTimer = setTimeout(
+    () => toPT({ intensity: 0 }),
+    Math.max(0, 300 - (performance.now() - pressedAt)),
+  );
 });
 window.addEventListener("keydown", (e) => {
   if (
@@ -721,10 +792,12 @@ window.addEventListener("keydown", (e) => {
     return;
   if (e.key === "ArrowLeft") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor - (e.shiftKey ? 5 : 1), true);
   }
   if (e.key === "ArrowRight") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor + (e.shiftKey ? 5 : 1), true);
   }
 });

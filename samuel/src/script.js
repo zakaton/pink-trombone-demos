@@ -215,9 +215,9 @@ async function startRecording() {
     // which gate and reshape the signal and can mute quiet or unvoiced sounds Samuel needs to hear.
     const audio = {
       echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
+      // noiseSuppression: false,
+      // autoGainControl: false,
+      // voiceIsolation: false,
       channelCount: 1,
     };
     if ($("micDevice").value) audio.deviceId = { exact: $("micDevice").value };

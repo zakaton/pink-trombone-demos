@@ -267,7 +267,14 @@ function frameMessage(p) {
     tractLength: 44,
   };
 }
-let soundTimer = 0;
+const resetPose = () =>
+  toPT({
+    lastKeyframe: true,
+    "backConstriction.index": 10.5,
+    "backConstriction.diameter": 5,
+  }); // what every pose needs first: Pink Trombone drops what it was playing and takes the fixed back constriction
+let soundTimer = 0,
+  pressedAt = 0;
 function holdPose(p, ms) {
   clearTimeout(soundTimer);
   toPT(frameMessage(p));
@@ -275,11 +282,7 @@ function holdPose(p, ms) {
 }
 function playCaptured(map) {
   if (!map?.input) return;
-  toPT({
-    lastKeyframe: true,
-    "backConstriction.index": 10.5,
-    "backConstriction.diameter": 5,
-  });
+  resetPose();
   holdPose(
     { ...map.input, intensity: Math.max(map.input.intensity ?? 0, 0.7) },
     800,
@@ -466,9 +469,9 @@ async function startMic(handler) {
     // raw microphone: echo cancellation, noise suppression, auto gain and voice isolation would mute quiet sounds
     const audio = {
       echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
+      // noiseSuppression: false,
+      // autoGainControl: false,
+      // voiceIsolation: false,
       channelCount: 1,
     };
     if ($("mic").value) audio.deviceId = { exact: $("mic").value };
@@ -650,16 +653,22 @@ let scrubbing = false;
 cap.addEventListener("mousedown", (e) => {
   if (recording || !frames.length) return;
   scrubbing = true;
+  pressedAt = performance.now();
+  if ($("hear").checked) resetPose();
   showFrame(frameAt(e), true);
 });
 window.addEventListener("mousemove", (e) => {
   if (scrubbing) showFrame(frameAt(e), true);
 });
 window.addEventListener("mouseup", () => {
+  // a quick click would otherwise be silenced before it is audible: keep the sound for at least 300 ms
   if (!scrubbing) return;
   scrubbing = false;
   clearTimeout(soundTimer);
-  toPT({ intensity: 0 });
+  soundTimer = setTimeout(
+    () => toPT({ intensity: 0 }),
+    Math.max(0, 300 - (performance.now() - pressedAt)),
+  );
 });
 window.addEventListener("keydown", (e) => {
   if (
@@ -670,10 +679,12 @@ window.addEventListener("keydown", (e) => {
     return;
   if (e.key === "ArrowLeft") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor - (e.shiftKey ? 5 : 1), true);
   }
   if (e.key === "ArrowRight") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor + (e.shiftKey ? 5 : 1), true);
   }
 });

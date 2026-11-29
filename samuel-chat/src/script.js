@@ -405,9 +405,9 @@ $("audioInput").addEventListener("change", () => {
 async function startRecording() {
   const audio = {
     echoCancellation: false,
-    noiseSuppression: false,
-    autoGainControl: false,
-    voiceIsolation: false,
+    // noiseSuppression: false,
+    // autoGainControl: false,
+    // voiceIsolation: false,
     channelCount: 1,
   };
   if ($("micDevice").value) audio.deviceId = { exact: $("micDevice").value };

@@ -567,9 +567,9 @@
     stopGrains();
     const audio = {
       echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
+      // noiseSuppression: false,
+      // autoGainControl: false,
+      // voiceIsolation: false,
       channelCount: 1,
     };
     if ($("micSel").value) audio.deviceId = { exact: $("micSel").value };

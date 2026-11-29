@@ -1,0 +1,451 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microphone test</title>
+    <style>
+      :root {
+        --bg: #17131c;
+        --card: #211b29;
+        --ink: #e9e1ee;
+        --mute: #9b8fa8;
+        --line: #352c41;
+        --hot: #ff6b9a;
+        --ok: #8fe3a0;
+        --bad: #ff8a8a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          13px "Avenir Next",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      a {
+        color: var(--mute);
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        padding: 14px 20px 4px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr);
+        gap: 12px;
+        padding: 8px 20px 30px;
+        max-width: 1300px;
+        margin: 0 auto;
+        align-items: start;
+      }
+      @media (max-width: 860px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .row + .row,
+      .row + div,
+      div + .row,
+      .row + table,
+      table + .row {
+        margin-top: 8px;
+      }
+      select,
+      input,
+      button,
+      textarea {
+        font: inherit;
+        color: var(--ink);
+        background: #2b2335;
+        border: 1px solid #43385a;
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      input[type="checkbox"] {
+        padding: 0;
+      }
+      input[type="range"] {
+        padding: 0;
+        accent-color: var(--hot);
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--hot);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .primary {
+        background: var(--hot);
+        border-color: var(--hot);
+        color: #2a0f1a;
+        font-weight: 600;
+      }
+      .on {
+        background: #c0392b !important;
+        border-color: #c0392b !important;
+        color: #fff !important;
+      }
+      .mute,
+      .hint {
+        color: var(--mute);
+      }
+      .hint {
+        font-size: 12px;
+        margin: 8px 0 0;
+      }
+      .err {
+        color: var(--bad);
+      }
+      .flags {
+        display: grid;
+        grid-template-columns: minmax(150px, auto) 1fr;
+        gap: 8px 12px;
+        align-items: center;
+      }
+      .flags small {
+        display: block;
+        color: var(--mute);
+        font-size: 11px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 4px 6px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        color: var(--mute);
+        font-weight: 400;
+        font-size: 12px;
+      }
+      .yes {
+        color: var(--ok);
+      }
+      .no {
+        color: var(--bad);
+      }
+      .dim {
+        color: var(--mute);
+      }
+      pre {
+        margin: 0;
+        padding: 10px;
+        background: #1d1824;
+        border-radius: 6px;
+        overflow-x: auto;
+        font:
+          12px ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      canvas {
+        width: 100%;
+        display: block;
+        border-radius: 6px;
+        background: #1d1824;
+      }
+      #level {
+        height: 130px;
+      }
+      #spectrum {
+        height: 90px;
+        margin-top: 8px;
+      }
+      .big {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        font-variant-numeric: tabular-nums;
+        margin-top: 8px;
+      }
+      .big div {
+        min-width: 92px;
+      }
+      .big b {
+        display: block;
+        font-size: 20px;
+        font-weight: 600;
+      }
+      .big span {
+        color: var(--mute);
+        font-size: 11px;
+      }
+      .clip {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px;
+        margin-top: 8px;
+      }
+      .clip .top {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .clip .top b {
+        flex: 1;
+      }
+      .clip audio {
+        width: 100%;
+        margin-top: 6px;
+      }
+      .clip .stats {
+        color: var(--mute);
+        font-variant-numeric: tabular-nums;
+        margin-top: 4px;
+      }
+      .clip input.note {
+        flex: 1;
+        min-width: 80px;
+      }
+      #clips:empty::before {
+        content: "No clips yet.";
+        color: var(--mute);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="../">home</a>
+      <h1>Microphone test</h1>
+      <span class="mute"
+        >Try the <code>getUserMedia</code> audio options and hear what each one
+        does, so you know which flags to turn on.</span
+      >
+    </header>
+    <main>
+      <div class="col">
+        <section class="card">
+          <h2>Input</h2>
+          <div class="row">
+            <select id="device" title="microphone">
+              <option value="">default microphone</option>
+            </select>
+            <button id="start" class="primary">start</button>
+            <span id="status" class="mute"></span>
+          </div>
+          <p class="hint">
+            The browser asks for permission the first time; device names appear
+            after you allow it. Changing any option below restarts the
+            microphone with the new settings.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>Constraints</h2>
+          <div class="row">
+            <span class="mute">presets:</span>
+            <button
+              data-preset="default"
+              title="don't ask for anything: whatever the browser does by default"
+            >
+              browser default
+            </button>
+            <button
+              data-preset="off"
+              title="everything off: the rawest signal (what you want for analysis such as /samuel)"
+            >
+              all off
+            </button>
+            <button data-preset="on">all on</button>
+            <button data-preset="ec">echo only</button>
+            <button data-preset="ns">noise suppression only</button>
+            <button data-preset="agc">auto gain only</button>
+            <button data-preset="vi">voice isolation only</button>
+          </div>
+          <div class="flags" style="margin-top: 10px" id="flags"></div>
+          <div class="row">
+            <label
+              title="exact: starting fails if the browser can't do it. Unticked (ideal): the browser does its best and may ignore a flag"
+              ><input type="checkbox" id="exact" /> exact (fail instead of being
+              ignored)</label
+            >
+          </div>
+          <div class="flags" style="margin-top: 10px">
+            <label for="channelCount">channelCount</label>
+            <select id="channelCount">
+              <option value="">default</option>
+              <option>1</option>
+              <option>2</option>
+            </select>
+            <label for="sampleRate">sampleRate</label>
+            <select id="sampleRate">
+              <option value="">default</option>
+              <option>16000</option>
+              <option>22050</option>
+              <option>44100</option>
+              <option>48000</option>
+            </select>
+            <label for="latency">latency (s)</label>
+            <select id="latency">
+              <option value="">default</option>
+              <option>0</option>
+              <option>0.01</option>
+              <option>0.05</option>
+              <option>0.1</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>What the browser actually did</h2>
+          <table id="report">
+            <thead>
+              <tr>
+                <th>option</th>
+                <th>supported</th>
+                <th>asked for</th>
+                <th>actual</th>
+                <th>possible</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p id="trackInfo" class="hint"></p>
+          <p class="hint">
+            "supported" says whether this browser knows the option at all. An
+            option it doesn't know is silently ignored. "actual" is what the
+            microphone track really uses. A red cross means the browser or
+            device ignored what was asked.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>Code to use</h2>
+          <pre id="code"></pre>
+          <div class="row">
+            <button id="copy">copy</button
+            ><span class="hint" style="margin: 0"
+              >Only the options set to on or off are listed; "default" leaves
+              the browser's choice alone.</span
+            >
+          </div>
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="card">
+          <h2>Live level</h2>
+          <canvas id="level"></canvas>
+          <div class="big">
+            <div><b id="rms">–</b><span>level (dBFS)</span></div>
+            <div><b id="peak">–</b><span>peak (dBFS)</span></div>
+            <div><b id="floor">–</b><span>noise floor</span></div>
+            <div><b id="speech">–</b><span>loud parts</span></div>
+            <div><b id="snr">–</b><span>difference (dB)</span></div>
+          </div>
+          <canvas id="spectrum"></canvas>
+          <div class="row">
+            <label
+              title="plays the microphone through your speakers, so wear headphones or it will feed back"
+              ><input type="checkbox" id="monitor" /> hear it live
+              (headphones!)</label
+            >
+            <label
+              >volume
+              <input
+                id="monitorGain"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value="0.6"
+            /></label>
+          </div>
+          <p class="hint">
+            The grey line is the level over the last 5 seconds; the dashed lines
+            mark the quiet floor (the 10th percentile) and the loud parts (the
+            90th). Stay quiet for a moment, then speak: a good setting keeps the
+            floor low and the loud parts high, and doesn't change the loud parts
+            from one second to the next. Auto gain makes quiet sounds louder,
+            which is not always what you want for analysis.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>Record and compare</h2>
+          <div class="row">
+            <button id="record" disabled>record a clip</button>
+            <label
+              >length
+              <select id="seconds">
+                <option>3</option>
+                <option selected>5</option>
+                <option>8</option>
+                <option>12</option>
+              </select>
+              s</label
+            >
+            <button
+              id="compare"
+              disabled
+              title="records one clip for each preset in turn, with your voice or the same sound each time"
+            >
+              compare all presets
+            </button>
+            <span id="recState" class="mute"></span>
+          </div>
+          <p class="hint">
+            "Compare all presets" records one clip per preset, one after
+            another, so say the same sentence (or play the same sound) each time
+            and listen to the clips afterwards. Clips are saved with the
+            settings the browser really used. (They are stored compressed, so
+            judge the differences between clips, not the absolute quality.)
+          </p>
+          <div id="clips"></div>
+          <div class="row">
+            <button id="clearClips" disabled>clear clips</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="./src/script.js"></script>
+  </body>
+</html>
