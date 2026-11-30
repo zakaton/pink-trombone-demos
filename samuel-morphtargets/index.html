@@ -232,6 +232,21 @@
       .map .dot.ok {
         background: #8fe3a0;
       }
+      .map.muted .name {
+        text-decoration: line-through;
+        opacity: 0.5;
+      }
+      .map.muted .dot {
+        opacity: 0.4;
+      }
+      .map label.mute {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        color: var(--mute);
+        font-size: 11px;
+        cursor: pointer;
+      }
       .map .name {
         flex: 1;
         overflow: hidden;
@@ -378,6 +393,10 @@
         <h2>Selected map</h2>
         <div class="row">
           <input id="mapName" style="flex: 1; min-width: 100px" />
+          <label
+            title="mute: this map is ignored when blending (test mode and follow); it can still be selected and edited"
+            ><input type="checkbox" id="mapMute" /> mute</label
+          >
           <button id="mapPlay" title="play its sound on Pink Trombone">
             ▶ sound
           </button>
@@ -531,8 +550,44 @@
         </div>
       </section>
 
+      <section class="card" id="srcCard">
+        <h2>Set the input from another page</h2>
+        <p class="hint" style="margin-top: 0">
+          Instead of recording your voice, take the articulation (tongue, front
+          constriction, lip) from another page and use it as the selected map's
+          input: move the tongue on <b>Pink Trombone</b> and ask for its pose,
+          or play something on <b>/samuel</b>, <b>/timeline</b> or
+          <b>/tts-timeline</b> (with "also drive avatar" ticked there) and use
+          the pose that is shown when you stop on the sound you want.
+        </p>
+        <div class="row">
+          <button
+            id="srcAsk"
+            title="asks the Pink Trombone page for its current tongue, front constriction and lip"
+          >
+            ask Pink Trombone
+          </button>
+          <button id="srcUse" disabled>
+            Use this pose as the selected map's input
+          </button>
+          <label
+            title="while this is ticked, every pose that arrives while something sounds replaces the selected map's input. Untick it to keep what you have"
+            ><input type="checkbox" id="srcLive" /> update the selected map
+            live</label
+          >
+        </div>
+        <div class="row">
+          <span
+            id="srcInfo"
+            class="mute"
+            style="font-variant-numeric: tabular-nums"
+            >Nothing received yet.</span
+          >
+        </div>
+      </section>
+
       <section class="card">
-        <h2>Follow /timeline and /tts-timeline</h2>
+        <h2>Follow /timeline, /tts-timeline and /samuel</h2>
         <div class="row">
           <label
             ><input type="checkbox" id="follow" checked /> the avatar follows
@@ -541,11 +596,12 @@
           <b id="followState" class="mute"></b>
         </div>
         <p class="hint">
-          With "also drive avatar" ticked on those pages, whatever they play on
-          Pink Trombone (scrubbing, playing, hearing a pitch) also moves the
-          face here: the tongue, front constriction and lip they send are
-          blended through your maps, like test mode does. When Pink Trombone is
-          silent, the face relaxes to neutral.
+          With "also drive avatar" ticked on those pages (/timeline,
+          /tts-timeline and /samuel), whatever they play on Pink Trombone
+          (scrubbing, playing, hearing a pitch) also moves the face here: the
+          tongue, front constriction and lip they send are blended through your
+          maps, like test mode does. When Pink Trombone is silent, the face
+          relaxes to neutral.
         </p>
       </section>
 
@@ -581,6 +637,33 @@
           <span>loudness threshold</span
           ><input id="sGate" type="range" min="-70" max="-20" step="1" /><b
             id="vGate"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="frames whose intensity parameter is below this are treated as silence: the morph targets ease back to 0 (at the smoothing rate below). Applies to test mode and to following other pages. 0 = off"
+        >
+          <span>intensity threshold</span
+          ><input id="sMinInt" type="range" min="0" max="1" step="0.01" /><b
+            id="vMinInt"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="how far above the intensity threshold the morph targets are still dampened: at the threshold they are 0, and they grow smoothly to full strength this far above it. 0 = hard cut"
+        >
+          <span>soft edge</span
+          ><input id="sSoft" type="range" min="0" max="0.5" step="0.01" /><b
+            id="vSoft"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="frames whose voiceness parameter is below this are treated as silence (e.g. breath or noise): the morph targets ease back to 0. Applies to test mode, and to followed pages that send a voiceness. 0 = off"
+        >
+          <span>voiceness threshold</span
+          ><input id="sMinVoice" type="range" min="0" max="1" step="0.01" /><b
+            id="vMinVoice"
           ></b>
         </div>
         <div class="set">

@@ -137,7 +137,14 @@ const normalizeIndex = (index, tractLength) => {
 };
 const updateConstriction = throttle(() => {
   const message = {
-    to: ["machine-learning", "debug", "mfcc", "knn"],
+    to: [
+      "machine-learning",
+      "debug",
+      "mfcc",
+      "knn",
+      "samuel-morphtargets",
+      "samuel-phonemes",
+    ],
     type: "message",
     constrictions: {},
   };
@@ -178,6 +185,7 @@ const updateConstriction = throttle(() => {
     }
   }
   message.voiceness = _voiceness;
+  message.tractLength = getTractLength(); // the indices above are on this tract length
   send(message);
 }, 100);
 
@@ -489,7 +497,14 @@ const { send } = setupConnection("pink-trombone", (message) => {
 
 function sendConstrictions() {
   const message = {
-    to: ["machine-learning", "debug", "mfcc", "knn"],
+    to: [
+      "machine-learning",
+      "debug",
+      "mfcc",
+      "knn",
+      "samuel-morphtargets",
+      "samuel-phonemes",
+    ],
     type: "message",
     constrictions: {
       tongue: deconstructConstriction(pinkTromboneElement.tongue),
@@ -498,6 +513,7 @@ function sendConstrictions() {
       lipConstriction: deconstructConstriction(lipConstriction),
     },
     voiceness: _voiceness,
+    tractLength: getTractLength(),
   };
 
   send(message);

@@ -69,6 +69,8 @@
     def,
     color,
     on: true,
+    vmin: min,
+    vmax: max, // vmin/vmax: the range shown in the lane (the pitch lane's can be narrowed); min/max limit the values
     keys: [],
     midi: id === "frequency", // values are semitones, sent to Pink Trombone as Hz
     label:
@@ -79,6 +81,23 @@
             .replace(".", " ")
             .replace("tractLength", "tract length"),
   }));
+  // Layers (alternate keyframe sequences, as in Maya's animation layers): each track keeps a list of layers and ONE active
+  // layer. tr.keys is always the active layer's keys, so everything else (editing, playing, exporting) works on the active layer.
+  tracks.forEach((t) => {
+    t.layers = [{ name: "main", keys: [] }];
+    t.active = 0;
+    t.onion = -1; // onion: index of the layer shown for reference, or -1
+    Object.defineProperty(t, "keys", {
+      get() {
+        return this.layers[this.active].keys;
+      },
+      set(v) {
+        this.layers[this.active].keys = v;
+      },
+      enumerable: true,
+      configurable: true,
+    });
+  });
   const byId = Object.fromEntries(tracks.map((t) => [t.id, t]));
   const outValue = (tr, v) => (tr.midi ? midiToHz(v) : v); // what Pink Trombone is sent
   // with "snap pitch to semitones", a move of a pitch key is rounded to whole semitones (other tracks are untouched)
@@ -114,9 +133,9 @@
   }; // handle colors, as in Blender
 
   // ---------- evaluation ----------
-  function ev(tr, t) {
-    const k = tr.keys,
-      n = k.length;
+  function ev(tr, t, k = tr.keys) {
+    // k: another layer's keys, for the onionskin
+    const n = k.length;
     if (!n) return tr.def;
     if (t <= k[0].t) return k[0].v;
     if (t >= k[n - 1].t) return k[n - 1].v;
@@ -159,8 +178,7 @@
     return P(u, a.v, y1, y2, b.v);
   }
   // Handle types: auto (auto clamped), vector, aligned, free. Auto and vector are recomputed whenever keys change.
-  function fixHandles(tr) {
-    const ks = tr.keys;
+  function fixHandles(tr, ks = tr.keys) {
     ks.forEach((k, j) => {
       if (k.i === "ease") k.i = "bezier"; // older projects
       k.ht ||= "auto";
@@ -183,10 +201,12 @@
     });
   }
   const sortKeys = () =>
-    tracks.forEach((t) => {
-      t.keys.sort((a, b) => a.t - b.t);
-      fixHandles(t);
-    });
+    tracks.forEach((t) =>
+      t.layers.forEach((l) => {
+        l.keys.sort((a, b) => a.t - b.t);
+        fixHandles(t, l.keys);
+      }),
+    );
   const setKey = (tr, t, v) => {
     v = clamp(v, tr.min, tr.max);
     const k = tr.keys.find((k) => Math.abs(k.t - t) < 0.001);
@@ -202,8 +222,8 @@
     i * LANE +
     LANE -
     PAD -
-    ((v - tr.min) / (tr.max - tr.min)) * (LANE - 2 * PAD);
-  const yv = (tr, dy) => (dy / (LANE - 2 * PAD)) * (tr.max - tr.min);
+    ((v - tr.vmin) / (tr.vmax - tr.vmin)) * (LANE - 2 * PAD);
+  const yv = (tr, dy) => (dy / (LANE - 2 * PAD)) * (tr.vmax - tr.vmin);
   const trackOf = (k) => tracks.find((t) => t.keys.includes(k));
 
   // ---------- undo / save ----------
@@ -213,7 +233,16 @@
     tracks: Object.fromEntries(
       tracks.map((t) => [
         t.id,
-        { on: t.on, keys: t.keys.map((k) => ({ ...k })) },
+        {
+          on: t.on,
+          keys: t.keys.map((k) => ({ ...k })),
+          active: t.active,
+          onion: t.onion,
+          layers: t.layers.map((l) => ({
+            name: l.name,
+            keys: l.keys.map((k) => ({ ...k })),
+          })),
+        },
       ]),
     ),
   });
@@ -231,6 +260,7 @@
           v0,
           pps,
           lane: LANE,
+          pview: [byId.frequency.vmin, byId.frequency.vmax],
           opts: {
             loop: $("loop").checked,
             snapOn: $("snapOn").checked,
@@ -239,6 +269,7 @@
             freeOn: $("freeOn").checked,
             pitchSnap: $("pitchSnap").checked,
             avatarOn: $("avatarOn").checked,
+            keyHear: $("keyHear").checked,
             mix: $("mix").value,
             mixVol: $("mixVol").value,
             audioOffset: $("audioOffset").value,
@@ -274,11 +305,27 @@
       const s = o.tracks?.[t.id];
       if (!s) return;
       t.on = s.on;
-      t.keys = s.keys.map((k) => ({ ...k }));
+      if (Array.isArray(s.layers) && s.layers.length) {
+        // layers were added later: older projects have just keys
+        t.layers = s.layers.map((l) => ({
+          name: String(l.name ?? "layer"),
+          keys: (l.keys ?? []).map((k) => ({ ...k })),
+        }));
+        t.active = clamp(Math.round(s.active) || 0, 0, t.layers.length - 1);
+        t.onion =
+          s.onion >= 0 && s.onion < t.layers.length && s.onion !== t.active
+            ? s.onion
+            : -1;
+      } else {
+        t.layers = [{ name: "main", keys: s.keys.map((k) => ({ ...k })) }];
+        t.active = 0;
+        t.onion = -1;
+      }
       if (t.midi && o.freqUnit !== "midi") hzKeysToSemitones(t); // projects saved before pitch was in semitones held Hz
     });
     sortKeys();
     sel.clear();
+    refreshLayerUI();
     head = clamp(head, 0, dur);
     syncHeads();
     draw();
@@ -301,7 +348,11 @@
       if (!tr.keys.length) tr.keys.push({ t: 0, v: tr.def, i: "linear" });
       tr.on = true;
     });
-    dur = Math.max(0.5, AB.buf?.duration || 0, ...kfs.map((k) => k.time ?? 0));
+    dur = Math.max(
+      0.5,
+      AB.buf ? AB.buf.duration + Math.max(0, offsetS()) : 0,
+      ...kfs.map((k) => k.time ?? 0),
+    );
     $("dur").value = dur.toFixed(2);
     sortKeys();
     head = 0;
@@ -492,6 +543,8 @@
       if (user) {
         mark();
         storedAudio.save(blob, name);
+        AB.orig = null;
+        clearCrop();
         if (buf.duration > dur) {
           dur = Math.ceil(buf.duration * 10) / 10;
           $("dur").value = dur;
@@ -512,8 +565,144 @@
     stop();
     stopAudio();
     storedAudio.clear();
+    AB.orig = null;
+    clearCrop();
     setAudio(null, "");
   }
+
+  // ---------- crop the audio reference ----------
+  // The range is in timeline seconds (what the ruler shows): type it, set it from the playhead, or Alt-drag across the waveform.
+  // Cropping keeps everything where it is on the timeline: if the start is cut, the sync offset grows by the same amount.
+  const crop = { a: null, b: null };
+  const secs = (v) => {
+    const n = parseFloat(String(v).replace(",", "."));
+    return String(v).trim() === "" || !Number.isFinite(n)
+      ? null
+      : Math.max(0, n);
+  };
+  const showCrop = () => {
+    $("cropIn").value = crop.a == null ? "" : crop.a.toFixed(2);
+    $("cropOut").value = crop.b == null ? "" : crop.b.toFixed(2);
+    $("cropGo").disabled = crop.a == null && crop.b == null;
+    $("cropUndo").hidden = !AB.orig;
+  };
+  function clearCrop() {
+    crop.a = crop.b = null;
+    showCrop();
+  }
+  const setCrop = (a, b) => {
+    crop.a = a;
+    crop.b = b;
+    showCrop();
+    draw();
+  };
+  $("cropIn").onchange = () => setCrop(secs($("cropIn").value), crop.b);
+  $("cropOut").onchange = () => setCrop(crop.a, secs($("cropOut").value));
+  $("cropInSet").onclick = () => {
+    setCrop(head, crop.b != null && crop.b > head ? crop.b : null);
+    $("cropInSet").blur();
+  };
+  $("cropOutSet").onclick = () => {
+    setCrop(crop.a != null && crop.a < head ? crop.a : null, head);
+    $("cropOutSet").blur();
+  };
+  function encodeWav(buf) {
+    // 16-bit PCM, so the cropped audio can be stored and reloaded like any file
+    const ch = buf.numberOfChannels,
+      n = buf.length,
+      data = new DataView(new ArrayBuffer(44 + n * ch * 2)),
+      w = (o, t) =>
+        [...t].forEach((c, i) => data.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF");
+    data.setUint32(4, 36 + n * ch * 2, true);
+    w(8, "WAVEfmt ");
+    data.setUint32(16, 16, true);
+    data.setUint16(20, 1, true);
+    data.setUint16(22, ch, true);
+    data.setUint32(24, buf.sampleRate, true);
+    data.setUint32(28, buf.sampleRate * ch * 2, true);
+    data.setUint16(32, ch * 2, true);
+    data.setUint16(34, 16, true);
+    w(36, "data");
+    data.setUint32(40, n * ch * 2, true);
+    const chs = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+    for (let i = 0, o = 44; i < n; i++)
+      for (let c = 0; c < ch; c++, o += 2)
+        data.setInt16(o, Math.round(clamp(chs[c][i], -1, 1) * 32767), true);
+    return new Blob([data], { type: "audio/wav" });
+  }
+  function replaceAudio(buf, offsetMs) {
+    stop();
+    stopAudio();
+    $("audioOffset").value = offsetMs;
+    setAudio(buf, AB.name);
+    storedAudio.save(encodeWav(buf), AB.name);
+    clearCrop();
+    restartPlay();
+    persist();
+    draw();
+  }
+  $("cropGo").onclick = () => {
+    const buf = AB.buf;
+    if (!buf) return;
+    const off = offsetS(),
+      a = Math.max(off, crop.a ?? off),
+      b = Math.min(off + buf.duration, crop.b ?? off + buf.duration);
+    if (b - a < 0.05) {
+      alert(
+        "That range is empty: the audio plays from " +
+          off.toFixed(2) +
+          " s to " +
+          (off + buf.duration).toFixed(2) +
+          " s.",
+      );
+      return;
+    }
+    const sr = buf.sampleRate,
+      i0 = Math.round((a - off) * sr),
+      i1 = Math.min(buf.length, Math.round((b - off) * sr));
+    const out = new AudioBuffer({
+      length: i1 - i0,
+      numberOfChannels: buf.numberOfChannels,
+      sampleRate: sr,
+    });
+    for (let c = 0; c < buf.numberOfChannels; c++)
+      out.copyToChannel(buf.getChannelData(c).subarray(i0, i1), c);
+    AB.orig ||= { buf, off: $("audioOffset").value };
+    replaceAudio(out, Math.round(a * 1000));
+    $("cropGo").blur();
+  };
+  $("cropUndo").onclick = () => {
+    if (AB.orig) {
+      const o = AB.orig;
+      AB.orig = null;
+      replaceAudio(o.buf, o.off);
+    }
+    $("cropUndo").blur();
+  };
+  let cropDrag = null;
+  wave.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!e.altKey || !AB.buf) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      cropDrag = { t0: Math.max(0, xt(pos(e).x)) };
+      setCrop(cropDrag.t0, cropDrag.t0);
+    },
+    true,
+  );
+  window.addEventListener("mousemove", (e) => {
+    if (!cropDrag) return;
+    const t = Math.max(0, xt(pos(e).x));
+    setCrop(Math.min(cropDrag.t0, t), Math.max(cropDrag.t0, t));
+  });
+  window.addEventListener("mouseup", () => {
+    if (cropDrag) {
+      cropDrag = null;
+      if (crop.b - crop.a < 0.02) (clearCrop(), draw());
+    }
+  });
   $("audLoad").onclick = () => $("audFile").click();
   $("audFile").onchange = (e) => {
     const f = e.target.files[0];
@@ -534,6 +723,81 @@
   $("mixVol").oninput = () => {
     if (AB.gain) AB.gain.gain.value = +$("mixVol").value;
     persist();
+  };
+
+  // ---------- run Samuel (speech -> articulation) on the audio reference and turn the result into keys ----------
+  // Samuel and its helper live in ../samuel/src; they are loaded the first time the button is used.
+  let samuelP = null;
+  const samStatus = (text, err = false) => {
+    $("samStatus").textContent = text;
+    $("samStatus").style.color = err ? "#ff8a8a" : "";
+  };
+  function loadSamuel() {
+    if (samuelP) return samuelP;
+    const base = (path) => new URL("../samuel/src/" + path, location.href).href;
+    samuelP = (async () => {
+      const [{ Samuel, loadOrt }, AK] = await Promise.all([
+        import(base("samuel.js")),
+        import(base("articulation-keyframes.js")),
+      ]);
+      const ort = await loadOrt({ base: base("ort/") });
+      const samuel = await Samuel.load({
+        ort,
+        models: base("models/"),
+        onProgress: (stage, got, total) =>
+          samStatus(
+            `loading ${stage} model…${total ? " " + Math.round((got / total) * 100) + "%" : ""}`,
+          ),
+      });
+      return { samuel, AK };
+    })();
+    samuelP.catch(() => (samuelP = null)); // allow a retry
+    return samuelP;
+  }
+  let samBusy = false;
+  $("audSamuel").onclick = async () => {
+    if (!AB.buf || samBusy) return;
+    samBusy = true;
+    $("audSamuel").disabled = true;
+    try {
+      samStatus("loading Samuel…");
+      const { samuel, AK } = await loadSamuel();
+      samStatus("analysing audio…");
+      await new Promise((r) => setTimeout(r, 30)); // let the status paint before the heavy work
+      const t0 = performance.now(),
+        a = await samuel.mimic(AB.mono, AB.buf.sampleRate);
+      let kfs = AK.articulationKeyframes(a, { tractLength: 44 });
+      const ratio = 2 ** ((+$("samTranspose").value || 0) / 12);
+      if (ratio !== 1)
+        kfs = kfs.map((k) => ({ ...k, frequency: k.frequency * ratio }));
+      const n = kfs.length,
+        shift = Math.max(0, offsetS()); // keys follow the audio, wherever it starts on the timeline
+      if (shift)
+        kfs = kfs.map((k) => ({
+          ...k,
+          time: Math.round((k.time + shift) * 1e4) / 1e4,
+        }));
+      if ($("samSimplify").checked && AK.cleanupKeyframes)
+        kfs = AK.cleanupKeyframes(kfs, {
+          tolerance: Math.max(0, +$("samTol").value || 0) / 100,
+        });
+      stop();
+      mark();
+      if ($("samLayer").checked)
+        tracks.forEach((tr) => addLayer(tr, "samuel", false)); // keep what is there: Samuel's result goes in its own layer
+      fromUtterance(kfs);
+      refreshLayerUI();
+      persist();
+      samStatus(
+        `done in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${kfs.length}${kfs.length < n ? ` of ${n}` : ""} keyframes (Ctrl/⌘Z undoes)`,
+      );
+    } catch (err) {
+      console.error(err);
+      samStatus(err.message || String(err), true);
+    } finally {
+      samBusy = false;
+      $("audSamuel").disabled = false;
+    }
   };
 
   // microphone: raw capture, so nothing gets muted or "improved"
@@ -565,13 +829,7 @@
   async function startRec() {
     stop();
     stopGrains();
-    const audio = {
-      echoCancellation: false,
-      // noiseSuppression: false,
-      // autoGainControl: false,
-      // voiceIsolation: false,
-      channelCount: 1,
-    };
+    const audio = { echoCancellation: false, channelCount: 1 };
     if ($("micSel").value) audio.deviceId = { exact: $("micSel").value };
     let stream;
     try {
@@ -753,9 +1011,36 @@
     draw();
     if (playing) requestAnimationFrame(tick);
   }
+  let hearTimer = 0,
+    hearAt = 0,
+    hearT = 0;
   const silence = () => {
+    clearTimeout(hearTimer);
+    hearTimer = 0;
     if ($("silenceOn").checked && !playing) send(msg({ intensity: 0 }));
   };
+  // hear the pose at time T (the frame of the key being moved) while a key or handle is dragged; at most every 40 ms, always ending on the latest
+  function hearKey(T) {
+    if (!$("keyHear").checked || playing) return;
+    hearT = T;
+    const wait = hearAt + 40 - performance.now();
+    if (wait > 0) {
+      if (!hearTimer)
+        hearTimer = setTimeout(() => {
+          hearTimer = 0;
+          hearKey(hearT);
+        }, wait);
+      return;
+    }
+    hearAt = performance.now();
+    const m = {};
+    tracks
+      .filter((t) => t.on)
+      .forEach((tr) => (m[tr.id] = outValue(tr, ev(tr, T))));
+    if (!(m.intensity >= 0.05)) m.intensity = 0.7; // a silent frame would give nothing to hear while you edit it
+    lastSent = hearAt;
+    send(msg(m));
+  }
   const scrubSend = throttle(() => {
     const m = {};
     tracks
@@ -777,6 +1062,164 @@
     updateHeads();
     draw();
   }
+
+  // ---------- layers ----------
+  const cloneKeys = (keys) => JSON.parse(JSON.stringify(keys));
+  const uniqueName = (tr, base) => {
+    let n = base,
+      i = 2;
+    while (tr.layers.some((l) => l.name === n)) n = `${base} ${i++}`;
+    return n;
+  };
+  const newLayerName = () =>
+    $("layName").value.trim() ||
+    `layer ${Math.max(...tracks.map((t) => t.layers.length)) + 1}`;
+  function addLayer(tr, name, copy = true) {
+    // the new layer becomes the active one; the layer it was made from is shown as the onionskin
+    const from = tr.active;
+    tr.layers.push({
+      name: uniqueName(tr, name),
+      keys: copy ? cloneKeys(tr.keys) : [{ t: 0, v: tr.def, i: "linear" }],
+    });
+    tr.active = tr.layers.length - 1;
+    tr.onion = from;
+  }
+  function setActive(tr, i) {
+    tr.active = i;
+    if (tr.onion === i) tr.onion = -1;
+  }
+  function deleteLayer(tr) {
+    if (tr.layers.length < 2) return;
+    const r = tr.active;
+    tr.layers.splice(r, 1);
+    tr.onion = tr.onion === r ? -1 : tr.onion > r ? tr.onion - 1 : tr.onion;
+    tr.active = Math.min(r, tr.layers.length - 1);
+    if (tr.onion === tr.active) tr.onion = -1;
+  }
+  function layersChanged() {
+    sel.clear();
+    refreshLayerUI();
+    updateHeads();
+    draw();
+    persist();
+  }
+  function buildLayerUI(tr, d) {
+    const row = document.createElement("div");
+    row.className = "lay";
+    row.innerHTML = `<select class="la" title="active layer: the one this track edits, plays and exports"></select><button class="ln" title="new layer on this track (a copy of the active one; the global name box names it)">+</button><button class="lr" title="rename the active layer">✎</button><button class="ld" title="delete the active layer">×</button><select class="lo" title="onionskin: show another layer of this track for reference"></select>`;
+    const [la, ln, lr, ld, lo] = row.children;
+    la.onchange = () => {
+      mark();
+      setActive(tr, +la.value);
+      layersChanged();
+      la.blur();
+    };
+    lo.onchange = () => {
+      tr.onion = +lo.value;
+      refreshLayerUI();
+      draw();
+      persist();
+      lo.blur();
+    };
+    ln.onclick = () => {
+      mark();
+      addLayer(tr, newLayerName());
+      layersChanged();
+      ln.blur();
+    };
+    lr.onclick = () => {
+      const n = prompt("Layer name", tr.layers[tr.active].name);
+      if (n && n.trim()) {
+        mark();
+        tr.layers[tr.active].name = uniqueName(
+          { layers: tr.layers.filter((_, i) => i !== tr.active) },
+          n.trim(),
+        );
+        layersChanged();
+      }
+      lr.blur();
+    };
+    ld.onclick = () => {
+      if (tr.layers.length > 1) {
+        mark();
+        deleteLayer(tr);
+        layersChanged();
+      }
+      ld.blur();
+    };
+    d.appendChild(row);
+    return { la, lo, ld };
+  }
+  const optionList = (items) =>
+    items
+      .map(
+        ([v, t]) =>
+          `<option value="${v}">${t.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"))}</option>`,
+      )
+      .join("");
+  function refreshLayerUI() {
+    tracks.forEach((tr) => {
+      if (!tr.ui) return;
+      tr.ui.la.innerHTML = optionList(tr.layers.map((l, i) => [i, l.name]));
+      tr.ui.la.value = tr.active;
+      tr.ui.lo.innerHTML = optionList([
+        [-1, "◐ off"],
+        ...tr.layers
+          .map((l, i) => [i, "◐ " + l.name])
+          .filter(([i]) => i !== tr.active),
+      ]);
+      tr.ui.lo.value = tr.onion;
+      tr.ui.ld.disabled = tr.layers.length < 2;
+    });
+    const names = [
+      ...new Set(tracks.flatMap((t) => t.layers.map((l) => l.name))),
+    ];
+    const act = new Set(tracks.map((t) => t.layers[t.active].name)),
+      oni = new Set(
+        tracks.map((t) => (t.onion >= 0 ? t.layers[t.onion].name : "")),
+      );
+    $("layAll").innerHTML = optionList([
+      ["", "(mixed)"],
+      ...names.map((n) => [n, n]),
+    ]);
+    $("layAll").value = act.size === 1 ? [...act][0] : "";
+    $("layOnionAll").innerHTML = optionList([
+      ["", "off"],
+      ["__mixed", "(mixed)"],
+      ...names.map((n) => [n, n]),
+    ]);
+    $("layOnionAll").value = oni.size === 1 ? [...oni][0] : "__mixed";
+  }
+  $("layAddAll").onclick = () => {
+    mark();
+    const name = newLayerName(),
+      copy = $("layCopy").checked;
+    tracks.forEach((tr) => addLayer(tr, name, copy));
+    $("layName").value = "";
+    layersChanged();
+    $("layAddAll").blur();
+  };
+  $("layAll").onchange = () => {
+    const name = $("layAll").value;
+    if (!name) return refreshLayerUI();
+    mark();
+    tracks.forEach((tr) => {
+      const i = tr.layers.findIndex((l) => l.name === name);
+      if (i >= 0) setActive(tr, i);
+    });
+    layersChanged();
+    $("layAll").blur();
+  };
+  $("layOnionAll").onchange = () => {
+    const name = $("layOnionAll").value;
+    if (name === "__mixed") return refreshLayerUI();
+    tracks.forEach((tr) => {
+      const i = name ? tr.layers.findIndex((l) => l.name === name) : -1;
+      tr.onion = i >= 0 && i !== tr.active ? i : -1;
+    });
+    layersChanged();
+    $("layOnionAll").blur();
+  };
 
   // ---------- track headers ----------
   tracks.forEach((tr, i) => {
@@ -831,10 +1274,12 @@
       }
       updateHeads();
     };
+    tr.ui = buildLayerUI(tr, d);
     tr.cb = cb;
     tr.num = num;
     $("heads").appendChild(d);
   });
+  refreshLayerUI();
   function updateHeads() {
     $("readout").textContent = `${head.toFixed(2)} / ${dur.toFixed(2)} s`;
     tracks.forEach((tr) => {
@@ -858,7 +1303,7 @@
       H = tracks.length * LANE;
     if (!W || !(pps > 0)) return; // pps is 0 until the first resize; drawing then would loop forever
     persist();
-    tracks.forEach(fixHandles);
+    tracks.forEach((t) => fixHandles(t));
     const step =
       [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].find(
         (s) => s * pps >= 80,
@@ -901,9 +1346,9 @@
       lx.globalAlpha = tr.on ? 1 : 0.3;
       if (tr.midi) {
         // a line per semitone (brighter at each C), labelled with the note names
-        const per = (LANE - 2 * PAD) / (tr.max - tr.min);
+        const per = (LANE - 2 * PAD) / (tr.vmax - tr.vmin);
         lx.font = "10px system-ui";
-        for (let n = Math.ceil(tr.min); n <= tr.max; n++) {
+        for (let n = Math.ceil(tr.vmin); n <= tr.vmax; n++) {
           const isC = n % 12 === 0,
             y = Math.round(vy(i, tr, n)) + 0.5;
           if (per < 4 && !isC) continue;
@@ -921,6 +1366,35 @@
             lx.fillText(noteName(n), 3, y - 2);
           }
         }
+      }
+      const onion =
+        tr.onion >= 0 && tr.onion !== tr.active ? tr.layers[tr.onion] : null;
+      if (onion) {
+        // onionskin: another layer of this track, dimmed, for reference (not editable)
+        lx.save();
+        lx.globalAlpha *= 0.45;
+        lx.strokeStyle = tr.color;
+        lx.lineWidth = 1.5;
+        lx.setLineDash([5, 4]);
+        lx.beginPath();
+        for (let x = 0; x <= W; x += 2) {
+          const y = vy(i, tr, ev(tr, xt(x), onion.keys));
+          x ? lx.lineTo(x, y) : lx.moveTo(x, y);
+        }
+        lx.stroke();
+        lx.setLineDash([]);
+        lx.lineWidth = 1.5;
+        onion.keys.forEach((k) => {
+          lx.save();
+          lx.translate(tx(k.t), vy(i, tr, k.v));
+          lx.rotate(Math.PI / 4);
+          lx.strokeRect(-3.5, -3.5, 7, 7);
+          lx.restore();
+        });
+        lx.fillStyle = tr.color;
+        lx.font = "10px system-ui";
+        lx.fillText(onion.name, Math.max(3, tx(0)) + 4, i * LANE + LANE - 3);
+        lx.restore();
       }
       lx.strokeStyle = tr.color;
       lx.lineWidth = 1.5;
@@ -1034,6 +1508,27 @@
       wx.lineTo(x + 0.5, Math.max(mid - mx * amp + 1, mid - mn * amp));
     }
     wx.stroke();
+    if (crop.a != null || crop.b != null) {
+      // what a crop would keep is bright, the rest dimmed
+      const xa = crop.a == null ? -1 : tx(crop.a),
+        xb = crop.b == null ? W + 1 : tx(crop.b);
+      wx.fillStyle = "rgba(0,0,0,.55)";
+      wx.fillRect(0, 0, Math.max(0, Math.min(W, xa)), WAVE_H);
+      wx.fillRect(Math.max(0, xb), 0, W, WAVE_H);
+      wx.strokeStyle = "#ffb454";
+      wx.lineWidth = 2;
+      wx.beginPath();
+      if (crop.a != null) {
+        wx.moveTo(xa, 0);
+        wx.lineTo(xa, WAVE_H);
+      }
+      if (crop.b != null) {
+        wx.moveTo(xb, 0);
+        wx.lineTo(xb, WAVE_H);
+      }
+      wx.stroke();
+      wx.lineWidth = 1;
+    }
     wx.strokeStyle = "#ff6b9a";
     wx.beginPath();
     wx.moveTo(hx, 0);
@@ -1058,6 +1553,43 @@
     draw();
   }
   new ResizeObserver(resize).observe(wrap);
+  // ---------- pitch view range: narrow the pitch lane (e.g. to one octave around the voice) so small variations are easier to see ----------
+  const pitchTr = byId.frequency,
+    pvLo = $("pitchLo"),
+    pvHi = $("pitchHi");
+  function showPitchView() {
+    pvLo.value = noteLabel(pitchTr.vmin);
+    pvHi.value = noteLabel(pitchTr.vmax);
+  }
+  function setPitchView(lo, hi) {
+    // clamped to the pitch limits, at least 2 semitones tall
+    lo = clamp(
+      Number.isFinite(lo) ? lo : pitchTr.min,
+      pitchTr.min,
+      pitchTr.max - 2,
+    );
+    hi = clamp(Number.isFinite(hi) ? hi : pitchTr.max, lo + 2, pitchTr.max);
+    pitchTr.vmin = lo;
+    pitchTr.vmax = hi;
+    showPitchView();
+    draw();
+    persist();
+  }
+  const readPitchView = () =>
+    setPitchView(parsePitch(pvLo.value), parsePitch(pvHi.value));
+  pvLo.onchange = pvHi.onchange = readPitchView;
+  $("pitchFit").onclick = () => {
+    // the keys' extent plus a little room; the curve between keys can overshoot, so sample it too
+    const vs = pitchTr.keys.map((k) => k.v);
+    for (let t = 0; t <= dur; t += dur / 200) vs.push(ev(pitchTr, t));
+    if (!pitchTr.keys.length) return setPitchView(pitchTr.min, pitchTr.max);
+    const lo = Math.min(...vs),
+      hi = Math.max(...vs),
+      m = Math.max(1, (hi - lo) * 0.15);
+    setPitchView(Math.floor(lo - m), Math.ceil(hi + m));
+  };
+  $("pitchFull").onclick = () => setPitchView(pitchTr.min, pitchTr.max);
+  showPitchView();
   function setLane(h) {
     // headers follow through the --lane CSS variable
     LANE = Math.round(clamp(h, 48, 360));
@@ -1086,7 +1618,8 @@
     };
   };
   const vAt = (i, tr, y) =>
-    tr.min + ((vy(i, tr, tr.min) - y) / (LANE - 2 * PAD)) * (tr.max - tr.min);
+    tr.vmin +
+    ((vy(i, tr, tr.vmin) - y) / (LANE - 2 * PAD)) * (tr.vmax - tr.vmin);
   const handleAt = (x, y, li) => {
     for (const k of sel) {
       const tr = trackOf(k),
@@ -1105,7 +1638,7 @@
   // keep the opposite handle collinear with this one (in screen space), preserving its own length
   function align(k, side, tr) {
     const o = side === "hr" ? "hl" : "hr",
-      sc = (LANE - 2 * PAD) / (tr.max - tr.min);
+      sc = (LANE - 2 * PAD) / (tr.vmax - tr.vmin);
     const mx = k[side][0] * pps,
       my = k[side][1] * sc,
       ml = Math.hypot(mx, my) || 1,
@@ -1116,6 +1649,7 @@
     if (e.button !== 0) return;
     if (modal) {
       modal = null;
+      silence();
       draw();
       return;
     } // click confirms grab/scale
@@ -1126,6 +1660,7 @@
     if (hh) {
       mark();
       drag = { handle: hh };
+      hearKey(hh.k.t);
       return;
     }
     if (hit) {
@@ -1140,8 +1675,10 @@
       drag = {
         x,
         y,
+        hear: hit,
         orig: [...sel].map((k) => ({ k, t: k.t, v: k.v, tr: trackOf(k) })),
       };
+      hearKey(hit.t);
     } else {
       const base = e.shiftKey ? new Set(sel) : new Set();
       sel.clear();
@@ -1175,6 +1712,7 @@
       else if (k.ht === "vector") k.ht = "free";
       if (k.ht === "aligned") align(k, side, tr);
       $("handleType").value = k.ht;
+      hearKey(k.t);
       return draw();
     }
     if (drag.box) {
@@ -1196,12 +1734,13 @@
     sortKeys();
     draw();
     updateHeads();
+    hearKey(drag.hear.t);
   };
   window.onmouseup = () => {
     stopGrains();
     const clicked = drag?.box && !drag.moved;
     if (clicked) setHead(xt(drag.x)); // plain click on empty space moves the playhead
-    if (drag?.scrub || clicked) silence();
+    if (drag?.scrub || clicked || drag?.hear || drag?.handle) silence();
     drag = null;
     draw();
   };
@@ -1304,12 +1843,14 @@
     sortKeys();
     draw();
     updateHeads();
+    hearKey(m.items[0].k.t);
   }
   function cancelModal() {
     modal.items.forEach((o) =>
       Object.assign(o.k, { t: o.t, v: o.v, hl: o.hl, hr: o.hr }),
     );
     modal = null;
+    silence();
     sortKeys();
     draw();
     updateHeads();
@@ -1333,7 +1874,8 @@
     if (!tr || hit) return;
     mark();
     const raw =
-      tr.min + ((vy(i, tr, tr.min) - y) / (LANE - 2 * PAD)) * (tr.max - tr.min);
+      tr.vmin +
+      ((vy(i, tr, tr.vmin) - y) / (LANE - 2 * PAD)) * (tr.vmax - tr.vmin);
     const k = {
       t: st(xt(x)),
       v: clamp(
@@ -1475,6 +2017,7 @@
         modalApply();
       } else if (e.key === "Enter") {
         modal = null;
+        silence();
         draw();
       } else if (e.key === "Escape") cancelModal();
       return;
@@ -1578,6 +2121,7 @@
     "freeOn",
     "pitchSnap",
     "avatarOn",
+    "keyHear",
   ].forEach((id) => ($(id).onchange = persist));
   let armed = 0;
   $("reset").onclick = () => {
@@ -1605,6 +2149,7 @@
       v0 = o.v0 > 0 ? o.v0 : 0;
       pps = o.pps > 0 ? o.pps : 0;
       if (o.lane) setLane(o.lane);
+      if (Array.isArray(o.pview)) setPitchView(o.pview[0], o.pview[1]);
       restore(o);
       head = clamp(o.head ?? 0, 0, dur);
       for (const id of [
@@ -1615,6 +2160,7 @@
         "freeOn",
         "pitchSnap",
         "avatarOn",
+        "keyHear",
       ])
         if (o.opts && id in o.opts) $(id).checked = o.opts[id];
       for (const id of ["mix", "mixVol", "audioOffset"])

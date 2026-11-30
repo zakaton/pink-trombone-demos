@@ -347,7 +347,10 @@ function renderMaps() {
       dot = document.createElement("span"),
       name = document.createElement("span"),
       bar = document.createElement("div");
-    row.className = "map" + (map.id === selectedId ? " sel" : "");
+    row.className =
+      "map" +
+      (map.id === selectedId ? " sel" : "") +
+      (map.muted ? " muted" : "");
     dot.className = "dot" + (map.input ? " ok" : "");
     name.className = "name";
     name.textContent = map.name;
@@ -368,7 +371,16 @@ function renderMaps() {
       e.stopPropagation();
       deleteMap(map);
     });
-    row.append(dot, name, play, del, bar);
+    const mute = document.createElement("label"),
+      box2 = document.createElement("input");
+    mute.className = "mute";
+    mute.title = "mute: ignore this map when blending (test mode and follow)";
+    box2.type = "checkbox";
+    box2.checked = Boolean(map.muted);
+    mute.addEventListener("click", (e) => e.stopPropagation());
+    box2.addEventListener("change", () => setMuted(map, box2.checked));
+    mute.append(box2, "mute");
+    row.append(dot, name, mute, play, del, bar);
     row.addEventListener("click", () =>
       map.id === selectedId ? deselectMap() : selectMap(map.id, true),
     ); // clicking the selected map unselects it
@@ -380,6 +392,13 @@ function renderMaps() {
     p.textContent = "No maps yet.";
     box.append(p);
   }
+}
+function setMuted(map, muted) {
+  if (muted) map.muted = true;
+  else delete map.muted;
+  renderMaps();
+  renderEditor();
+  changed();
 }
 function selectMap(id, hear) {
   selectedId = id;
@@ -443,6 +462,7 @@ $("mapDup").addEventListener("click", () => {
     name: m.name + " copy",
     input: m.input ? { ...m.input } : null,
     targets: { ...m.targets },
+    ...(m.muted ? { muted: true } : {}),
   };
   config.maps.splice(config.maps.indexOf(m) + 1, 0, copy);
   selectMap(copy.id, false);
@@ -459,6 +479,10 @@ $("mapPlay").addEventListener("click", () => {
   const m = selected();
   if (m) playMapSound(m);
 });
+$("mapMute").addEventListener("change", () => {
+  const m = selected();
+  if (m) setMuted(m, $("mapMute").checked);
+});
 $("slidersReset").addEventListener("click", () => {
   const m = selected();
   if (!m) return;
@@ -474,6 +498,7 @@ function renderEditor() {
   $("editor").hidden = !map;
   if (!map) return;
   if (document.activeElement !== $("mapName")) $("mapName").value = map.name;
+  $("mapMute").checked = Boolean(map.muted);
   const i = map.input;
   $("inputInfo").textContent = i
     ? `input: tongue ${f2(i.tongueIndex)} / ${f2(i.tongueDiameter)} · tip ${f2(i.constrictionIndex)} / ${f2(i.constrictionDiameter)} · lip ${f2(i.lipDiameter)}`
@@ -602,25 +627,14 @@ async function startMic(handler) {
   if (mic || micBusy) return false;
   micBusy = true;
   try {
-    // raw microphone: echo cancellation, noise suppression, auto gain and voice isolation would mute quiet sounds
-    const audio = {
-      echoCancellation: false,
-      // noiseSuppression: false,
-      // autoGainControl: false,
-      // voiceIsolation: false,
-      channelCount: 1,
-    };
+    // Echo cancellation is the one option that spoils the signal (found with /mic-test), so it is turned off; the other processing is left at the browser's default.
+    const audio = { echoCancellation: false, channelCount: 1 };
     if ($("mic").value) audio.deviceId = { exact: $("mic").value };
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     refreshMics();
     const [track] = stream.getAudioTracks(),
       now = track.getSettings?.() ?? {};
-    const stillOn = [
-      "echoCancellation",
-      "noiseSuppression",
-      "autoGainControl",
-      "voiceIsolation",
-    ].filter((k) => now[k] === true);
+    const stillOn = ["echoCancellation"].filter((k) => now[k] === true);
     if (stillOn.length)
       await track
         .applyConstraints(Object.fromEntries(stillOn.map((k) => [k, false])))
@@ -863,7 +877,8 @@ $("useFrame").addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------- test mode: live voice -> blended morph targets
-let testing = false,
+let ptSounding = false,
+  testing = false,
   gateOpen = false,
   quietFrames = 0,
   lastBarUpdate = 0;
@@ -879,32 +894,60 @@ function updateGate(level) {
   } else if (gateOpen && ++quietFrames > HANGOVER_FRAMES) gateOpen = false;
   return gateOpen;
 }
+const intensityOk = (intensity) =>
+  (settings().minIntensity ?? 0) <= 0 ||
+  (intensity ?? 1) >= settings().minIntensity; // a missing intensity never silences
+function dampGain(intensity) {
+  // 0 at the intensity threshold, easing up to 1 at threshold + soft edge
+  const thr = settings().minIntensity ?? 0,
+    w = settings().softEdge ?? 0;
+  if (thr <= 0 || intensity == null || w <= 0) return 1;
+  const t = clamp((intensity - thr) / w, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+const voicenessOk = (voiceness) =>
+  (settings().minVoiceness ?? 0) <= 0 ||
+  (voiceness ?? 1) >= settings().minVoiceness;
 function onTestFrame(frame) {
-  const wasOpen = gateOpen,
-    speech = updateGate(frame.level);
-  pushMeter(frame.level, speech);
+  const gated = updateGate(frame.level),
+    speech =
+      gated &&
+      intensityOk(frame.params.intensity) &&
+      voicenessOk(frame.params.voiceness);
+  pushMeter(frame.level, gated);
   const p = {
     ...frame.params,
     lipDiameter: frame.params.lipDiameter ?? OPEN_LIP,
   };
   const result = speech ? blend(p, config.maps, settings()) : null,
     target = result?.values ?? {},
-    k = 1 - settings().smoothing;
+    k = 1 - settings().smoothing,
+    damp = dampGain(p.intensity);
   for (const name of config.targets) {
     smoothed[name] =
-      (smoothed[name] ?? 0) + ((target[name] ?? 0) - (smoothed[name] ?? 0)) * k;
+      (smoothed[name] ?? 0) +
+      ((target[name] ?? 0) * damp - (smoothed[name] ?? 0)) * k;
     setInfluence(name, smoothed[name]);
   }
   if ($("testSound").checked) {
-    if (speech) toPT(frameMessage(p));
-    else if (wasOpen) toPT({ intensity: 0 });
+    if (speech) {
+      toPT(frameMessage(p));
+      ptSounding = true;
+    } else if (ptSounding) {
+      toPT({ intensity: 0 });
+      ptSounding = false;
+    }
   }
   const now = performance.now();
   if (now - lastBarUpdate > 80) {
     lastBarUpdate = now;
     for (const [id, bar] of bars)
       bar.style.width = `${Math.round((result?.weights.get(id) ?? 0) * 100)}%`;
-    $("testState").textContent = speech ? "speech" : "quiet";
+    $("testState").textContent = speech
+      ? "speech"
+      : gated
+        ? "below threshold"
+        : "quiet";
   }
 }
 async function toggleTest() {
@@ -946,6 +989,13 @@ const SETTING_UI = {
   lip: ["sLip", "vLip", (v) => v.toFixed(1)],
   smoothing: ["sSmoothing", "vSmoothing", (v) => v.toFixed(2)],
   gate: ["sGate", "vGate", (v) => `${v} dB`],
+  minIntensity: ["sMinInt", "vMinInt", (v) => (v > 0 ? v.toFixed(2) : "off")],
+  minVoiceness: [
+    "sMinVoice",
+    "vMinVoice",
+    (v) => (v > 0 ? v.toFixed(2) : "off"),
+  ],
+  softEdge: ["sSoft", "vSoft", (v) => (v > 0 ? `+${v.toFixed(2)}` : "hard")],
 };
 function renderSettings() {
   for (const [key, [input, label, fmt]] of Object.entries(SETTING_UI)) {
@@ -1442,6 +1492,7 @@ function refreshButtons() {
   $("rec").disabled = !ready || testing;
   $("mic").disabled = Boolean(mic);
   $("useFrame").disabled = !selected() || cursor < 0 || recording;
+  $("srcUse").disabled = !selected() || !srcAny; // a var: refreshButtons first runs before `incoming` is declared
   $("camStart").disabled =
     cam.busy || (testing && !cam.on) || !navigator.mediaDevices?.getUserMedia;
   $("cam").disabled = cam.on || cam.busy;
@@ -1452,7 +1503,7 @@ function refreshButtons() {
 }
 refreshButtons();
 
-// ---------------------------------------------------------------- follow /timeline and /tts-timeline
+// ---------------------------------------------------------------- follow /timeline, /tts-timeline and /samuel
 // They send the same messages they send to Pink Trombone (a pose, or an utterance of keyframes) with this page added to the
 // recipients. Only the tongue, front constriction, lip and intensity matter here; indices are always on the 44-long tract
 // scale (Pink Trombone rescales them by its tract length), which is the scale the maps were captured on.
@@ -1472,6 +1523,7 @@ const follow = {
     constrictionDiameter: 5,
     lipDiameter: 5,
     intensity: 0,
+    voiceness: 1,
   },
   playback: null,
   raf: 0,
@@ -1497,9 +1549,166 @@ const pick = (source) => {
     const v = Number(source[key]);
     if (source[key] != null && Number.isFinite(v)) out[name] = v;
   }
+  // voiceness: sent as is, or recovered from tenseness the way /timeline derives it (tenseness = 1 - cos(voiceness * PI/2))
+  if (source.voiceness != null && Number.isFinite(Number(source.voiceness)))
+    out.voiceness = clamp(Number(source.voiceness), 0, 1);
+  else if (
+    source.tenseness != null &&
+    Number.isFinite(Number(source.tenseness))
+  )
+    out.voiceness =
+      Math.acos(1 - clamp(Number(source.tenseness), 0, 1)) / (Math.PI / 2);
   return out;
 };
+// ---------------------------------------------------------------- set a map's input from other pages
+// Pink Trombone reports its constrictions (when asked, and while you move them with the mouse), and /samuel, /timeline and
+// /tts-timeline send the poses and utterances they play (with "also drive avatar" ticked). The latest pose is kept here, and can
+// become the selected map's input. Indices arrive on the sender's tract length and are converted to the 44-long scale the maps use.
+var srcAny = false;
+const incoming = {
+  cur: {
+    tongueIndex: 12.9,
+    tongueDiameter: 2.43,
+    constrictionIndex: 43,
+    constrictionDiameter: 5,
+    lipDiameter: 5,
+    intensity: 0,
+    voiceness: 0.8,
+    frequency: 120,
+  },
+  playback: null,
+  raf: 0,
+  received: 0,
+  any: false,
+  lastWrite: 0,
+};
+const srcSounding = () => incoming.cur.intensity >= 0.05;
+function receive(message) {
+  if (!message || typeof message !== "object") return;
+  const c = message.constrictions;
+  if (c && typeof c === "object") {
+    // Pink Trombone's report
+    const scale =
+        44 /
+        (Number(message.tractLength) > 0 ? Number(message.tractLength) : 44),
+      put = (key, value, k = 1) => {
+        const v = Number(value) * k;
+        if (value != null && Number.isFinite(v)) incoming.cur[key] = v;
+      };
+    put("tongueIndex", c.tongue?.index, scale);
+    put("tongueDiameter", c.tongue?.diameter);
+    put("constrictionIndex", c.frontConstriction?.index, scale);
+    put("constrictionDiameter", c.frontConstriction?.diameter);
+    put("lipDiameter", c.lipConstriction?.diameter);
+    if (Number.isFinite(Number(message.voiceness)) && message.voiceness != null)
+      incoming.cur.voiceness = clamp(Number(message.voiceness), 0, 1);
+    if (!srcSounding()) incoming.cur.intensity = 0.7; // a report says where the articulators are, not that it is sounding
+    incoming.playback = null;
+  } else {
+    const { utterance, lastKeyframe } = message;
+    const frames =
+      utterance &&
+      typeof utterance === "object" &&
+      Array.isArray(utterance.keyframes)
+        ? utterance.keyframes
+            .filter((k) => k && Number.isFinite(Number(k.time)))
+            .map((k) => ({ time: Number(k.time), ...pick(k) }))
+            .sort((a, b) => a.time - b.time)
+        : [];
+    if (frames.length) {
+      if (lastKeyframe) {
+        Object.assign(
+          incoming.cur,
+          ...frames.slice(-1).map(({ time, ...rest }) => rest),
+        );
+        incoming.playback = null;
+      } else
+        incoming.playback = {
+          frames,
+          start: performance.now(),
+          from: { ...incoming.cur },
+        };
+    } else {
+      const pose = pick(message);
+      if (!Object.keys(pose).length && !lastKeyframe) return; // not a pose at all
+      if (lastKeyframe) incoming.playback = null;
+      Object.assign(incoming.cur, pose);
+      if (Number.isFinite(Number(message.frequency)))
+        incoming.cur.frequency = Number(message.frequency);
+    }
+  }
+  incoming.received = performance.now();
+  incoming.any = srcAny = true;
+  if (!incoming.raf) incoming.raf = requestAnimationFrame(srcFrame);
+  showIncoming();
+}
+const srcRound = (v) => Math.round(v * 1000) / 1000;
+function inputFromIncoming() {
+  const cur = incoming.cur,
+    out = {};
+  for (const key of INPUT_KEYS)
+    out[key] = srcRound(
+      key === "intensity" ? Math.max(cur.intensity ?? 0, 0.7) : cur[key],
+    ); // intensity only matters for hearing the map
+  return out;
+}
+function showIncoming() {
+  const c = incoming.cur,
+    ago = (performance.now() - incoming.received) / 1000;
+  $("srcInfo").textContent = incoming.any
+    ? `tongue ${f2(c.tongueIndex)} / ${f2(c.tongueDiameter)} · tip ${f2(c.constrictionIndex)} / ${f2(c.constrictionDiameter)} · lip ${f2(c.lipDiameter)} · ${srcSounding() ? "sounding" : "silent"} · ${ago < 1.5 ? "arriving" : `${ago.toFixed(0)} s ago`}`
+    : "Nothing received yet.";
+  $("srcUse").disabled = !selected() || !incoming.any;
+}
+function srcFrame(now) {
+  incoming.raf = 0;
+  const p = incoming.playback;
+  if (p) {
+    const t = (now - p.start) / 1000;
+    for (const name of Object.values(REMOTE_KEYS))
+      incoming.cur[name] = sampleKeyframes(p, name, t);
+    if (t > p.frames[p.frames.length - 1].time) incoming.playback = null;
+  }
+  const map = selected();
+  if (
+    $("srcLive").checked &&
+    map &&
+    srcSounding() &&
+    now - incoming.lastWrite > 100
+  ) {
+    // live: the selected map's input follows what arrives
+    incoming.lastWrite = now;
+    map.input = inputFromIncoming();
+    renderMaps();
+    renderEditor();
+    changed();
+  }
+  showIncoming();
+  if (p || now - incoming.received < 1500)
+    incoming.raf = requestAnimationFrame(srcFrame);
+}
+$("srcUse").addEventListener("click", () => {
+  const map = selected();
+  if (!map || !incoming.any) return;
+  map.input = inputFromIncoming();
+  renderMaps();
+  renderEditor();
+  changed();
+  setStatus(`used the pose from the other page as the input of "${map.name}"`);
+});
+$("srcAsk").addEventListener("click", () => {
+  toPT({ command: "getConstrictions" });
+  setStatus(
+    "asked Pink Trombone for its pose (it must be open in another tab)",
+  );
+});
+$("srcLive").addEventListener("change", () => {
+  if ($("srcLive").checked && !selected())
+    setStatus("select a map first: the live pose will become its input", true);
+});
+
 function onRemote(message) {
+  receive(message); // keep the latest pose for "Set the input from another page", whatever the follow checkbox says
   if (!message || !$("follow").checked || testing || recording) return;
   const { utterance, lastKeyframe } = message;
   const frames =
@@ -1563,17 +1772,21 @@ function followFrame(now) {
   const p = follow.playback;
   if (p) {
     const t = (now - p.start) / 1000;
-    for (const name of Object.values(REMOTE_KEYS))
+    for (const name of [...Object.values(REMOTE_KEYS), "voiceness"])
       follow.cur[name] = sampleKeyframes(p, name, t);
     if (t > p.frames[p.frames.length - 1].time) follow.playback = null; // finished: the last values stay in follow.cur
   }
-  const sounding = follow.cur.intensity >= 0.05; // while Pink Trombone is silent the face relaxes to neutral
+  const sounding =
+    follow.cur.intensity >= Math.max(0.05, settings().minIntensity ?? 0) &&
+    voicenessOk(follow.cur.voiceness); // while Pink Trombone is silent the face relaxes to neutral
   const result = sounding ? blend(follow.cur, config.maps, settings()) : null,
     target = result?.values ?? {},
-    k = 1 - settings().smoothing;
+    k = 1 - settings().smoothing,
+    damp = dampGain(follow.cur.intensity);
   for (const name of config.targets) {
     smoothed[name] =
-      (smoothed[name] ?? 0) + ((target[name] ?? 0) - (smoothed[name] ?? 0)) * k;
+      (smoothed[name] ?? 0) +
+      ((target[name] ?? 0) * damp - (smoothed[name] ?? 0)) * k;
     setInfluence(name, smoothed[name]);
   }
   for (const [id, bar] of bars)

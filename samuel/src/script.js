@@ -211,27 +211,15 @@ refreshMics();
 
 async function startRecording() {
   try {
-    // Raw microphone: browsers otherwise apply echo cancellation, noise suppression, auto gain and voice isolation,
-    // which gate and reshape the signal and can mute quiet or unvoiced sounds Samuel needs to hear.
-    const audio = {
-      echoCancellation: false,
-      // noiseSuppression: false,
-      // autoGainControl: false,
-      // voiceIsolation: false,
-      channelCount: 1,
-    };
+    // Echo cancellation is the one option that spoils the signal (found with /mic-test), so it is turned off; the other processing is left at the browser's default.
+    const audio = { echoCancellation: false, channelCount: 1 };
     if ($("micDevice").value) audio.deviceId = { exact: $("micDevice").value };
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     refreshMics(); // device names are only available once permission has been given
     const [track] = stream.getAudioTracks(),
       settings = track.getSettings?.() ?? {};
     console.log("microphone settings", settings);
-    const stillOn = [
-      "echoCancellation",
-      "noiseSuppression",
-      "autoGainControl",
-      "voiceIsolation",
-    ].filter((k) => settings[k] === true);
+    const stillOn = ["echoCancellation"].filter((k) => settings[k] === true);
     if (stillOn.length) {
       // some browsers/devices ignore the request: try once more, then say so
       await track
@@ -278,8 +266,23 @@ $("record").addEventListener("click", () =>
 
 // ---------------------------------------------------------------- Pink Trombone and the timeline
 const { send } = setupConnection("samuel", () => {});
+// "also drive avatar": the same messages also go to /samuel-morphtargets, whose face follows them
+const avatarOn = document.getElementById("avatarOn");
+try {
+  const saved = localStorage.getItem("samuel-avatar");
+  if (saved !== null) avatarOn.checked = saved === "1";
+} catch {}
+avatarOn.addEventListener("change", () => {
+  try {
+    localStorage.setItem("samuel-avatar", avatarOn.checked ? "1" : "0");
+  } catch {}
+});
 const toPinkTrombone = (message) =>
-  send({ to: ["pink-trombone"], type: "message", ...message });
+  send({
+    to: ["pink-trombone", ...(avatarOn.checked ? ["samuel-morphtargets"] : [])],
+    type: "message",
+    ...message,
+  });
 
 // Playback can be the articulation on Pink Trombone (another tab), the original recording here, or both together.
 // It resumes from playPos: where you paused, or where you last clicked on the graphs. Stop rewinds to the start.

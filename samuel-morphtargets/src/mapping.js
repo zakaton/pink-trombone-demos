@@ -28,6 +28,9 @@ export const DEFAULT_SETTINGS = {
   lip: 1,
   smoothing: 0.4,
   gate: -42,
+  minIntensity: 0,
+  minVoiceness: 0,
+  softEdge: 0.15,
 };
 export const SETTING_RANGES = {
   neighbours: [1, 12],
@@ -37,6 +40,9 @@ export const SETTING_RANGES = {
   lip: [0, 3],
   smoothing: [0, 0.95],
   gate: [-70, -20],
+  minIntensity: [0, 1],
+  minVoiceness: [0, 1],
+  softEdge: [0, 0.5],
 };
 
 const num = (v) => typeof v === "number" && Number.isFinite(v);
@@ -95,6 +101,7 @@ export function normalizeConfig(raw) {
       name: typeof m.name === "string" ? m.name.slice(0, 80) : "map",
       input,
       targets,
+      ...(m.muted === true ? { muted: true } : {}),
     });
   }
   if (raw.settings && typeof raw.settings === "object") {
@@ -121,7 +128,7 @@ export function distance(a, b, settings) {
  */
 export function blend(frame, maps, settings) {
   const near = maps
-    .filter((m) => m.input)
+    .filter((m) => m.input && !m.muted) // a muted map is ignored
     .map((m) => ({ m, d: distance(frame, m.input, settings) }))
     .sort((x, y) => x.d - y.d)
     .slice(0, Math.max(1, Math.round(settings.neighbours)));
