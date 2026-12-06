@@ -250,7 +250,7 @@ const phonemesOld = {
     },
   },
   k: {
-    voiced: false,
+    voiced: true,
     graphemes: ["k", "c", "ch", "cc", "lk", "qu", "q(u)", "ck", "x"],
     example: "kit",
     alternative: "g",
@@ -1585,6 +1585,8 @@ for (const phoneme in phonemes) {
     const alternative = phonemes[phonemeInfo.alternative];
     alternative.alternative = phoneme;
     phonemeInfo.constrictions = alternative.constrictions;
+    phonemeInfo.offsetBetweenSubPhonemes = alternative.offsetBetweenSubPhonemes;
+    phonemeInfo.holdTime = alternative.holdTime;
   }
   phonemeInfo.type = "voiced" in phonemeInfo ? "consonant" : "vowel";
 
@@ -1855,6 +1857,7 @@ const generateKeyframes = (
             : timeBetweenSubPhonemes,
         "frontConstriction.diameter": 5,
         "backConstriction.diameter": 5,
+        "lipConstriction.diameter": 5,
       };
 
       let voiceness = _defaultVoiceness;
