@@ -185,8 +185,8 @@
 
   function render() {
     raf = 0;
-    card.hidden = !prefs.on;
-    if (!prefs.on) return;
+    card.classList.toggle("off", !prefs.on);
+    if (!prefs.on) return; // when off only the title and the "show" box remain, so it can be switched back on
     const { out, total } = words(),
       p = +zoom.value,
       H = prefs.size,

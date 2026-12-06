@@ -328,7 +328,7 @@ const { send } = setupConnection("pink-trombone", (message) => {
             if (phonemeTimestamp != latestPhonemeTimestamp) {
               return;
             }
-            const { tongue, front, back } = constriction;
+            const { tongue, front, back, lip } = constriction;
             const nodes = [];
             const features = ["index", "diameter"];
             if (tongue) {
@@ -377,7 +377,24 @@ const { send } = setupConnection("pink-trombone", (message) => {
                 backConstriction.diameter.maxValue,
               );
             }
-            exponentialRampToValueAtTime(lipConstriction.diameter, 5); // phonemes don't use the lips: reopen them
+            if (lip) {
+              features.forEach((feature) => {
+                const node = {
+                  node: lipConstriction[feature],
+                  value: lip[feature],
+                };
+                if (feature == "index") {
+                  node.value = normalizeIndex(node.value, message.tractLength);
+                }
+                nodes.push(node);
+              });
+            } else {
+              exponentialRampToValueAtTime(
+                lipConstriction.diameter,
+                lipConstriction.diameter.maxValue,
+              );
+            }
+            // exponentialRampToValueAtTime(lipConstriction.diameter, 5); // phonemes don't use the lips: reopen them
             //console.log("notes", nodes);
             nodes.forEach(({ node, value }) => {
               // FIX timing

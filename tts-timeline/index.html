@@ -329,6 +329,10 @@
         position: relative;
         min-width: 100%;
       }
+      #typoCard.off > :not(.row),
+      #typoCard.off .row > :not(b):not(:last-child) {
+        display: none;
+      }
       #typoCard .row {
         flex-wrap: wrap;
       }
