@@ -1584,9 +1584,22 @@ for (const phoneme in phonemes) {
   if ("alternative" in phonemeInfo) {
     const alternative = phonemes[phonemeInfo.alternative];
     alternative.alternative = phoneme;
-    phonemeInfo.constrictions = alternative.constrictions;
-    phonemeInfo.offsetBetweenSubPhonemes = alternative.offsetBetweenSubPhonemes;
-    phonemeInfo.holdTime = alternative.holdTime;
+    // an alternative takes on all of its partner's phoneme params (constrictions, holdTime, offsetBetweenSubPhonemes, ...).
+    // Only what the partner actually defines is copied, so nothing gets set to undefined, and what identifies a phoneme stays its own.
+    for (const key in alternative) {
+      if (
+        [
+          "alternative",
+          "type",
+          "example",
+          "graphemes",
+          "voiced",
+          "aliases",
+        ].includes(key)
+      )
+        continue;
+      phonemeInfo[key] = alternative[key];
+    }
   }
   phonemeInfo.type = "voiced" in phonemeInfo ? "consonant" : "vowel";
 
