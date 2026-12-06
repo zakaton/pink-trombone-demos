@@ -1,5 +1,6 @@
 import { Samuel, loadOrt } from "./samuel.js";
 import * as AK from "./articulation-keyframes.js";
+import { withVisemes } from "./visemes.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -277,12 +278,57 @@ avatarOn.addEventListener("change", () => {
     localStorage.setItem("samuel-avatar", avatarOn.checked ? "1" : "0");
   } catch {}
 });
-const toPinkTrombone = (message) =>
-  send({
-    to: ["pink-trombone", ...(avatarOn.checked ? ["samuel-morphtargets"] : [])],
-    type: "message",
-    ...message,
-  });
+// How the avatar's mouth is made: its own articulation maps (the default), or the phoneme table: each keyframe and pose gets the
+// morph targets of the phonemes whose articulation is closest ("mt.<name>" numbers, see visemes.js), which the avatar page then
+// plays as they are. Pink Trombone always gets the plain message.
+const avatarMode = document.getElementById("avatarMode"),
+  avatarK = document.getElementById("avatarK");
+try {
+  const saved = JSON.parse(localStorage.getItem("samuel-avatar-mode") ?? "{}");
+  if (saved.mode) avatarMode.value = saved.mode;
+  if (saved.k) avatarK.value = saved.k;
+} catch {}
+const showAvatarMode = () => {
+  document.getElementById("avatarKLabel").hidden =
+    avatarMode.value !== "phonemes";
+};
+const saveAvatarMode = () => {
+  showAvatarMode();
+  try {
+    localStorage.setItem(
+      "samuel-avatar-mode",
+      JSON.stringify({ mode: avatarMode.value, k: +avatarK.value }),
+    );
+  } catch {}
+};
+avatarMode.addEventListener("change", saveAvatarMode);
+avatarK.addEventListener("change", saveAvatarMode);
+showAvatarMode();
+function forAvatar(message) {
+  if (avatarMode.value !== "phonemes") return message;
+  const k = clamp(Math.round(+avatarK.value) || 3, 1, 8);
+  if (message.utterance && Array.isArray(message.utterance.keyframes)) {
+    return {
+      ...message,
+      utterance: {
+        ...message.utterance,
+        keyframes: message.utterance.keyframes.map((frame) =>
+          withVisemes(frame, k),
+        ),
+      },
+    };
+  }
+  return "tongue.index" in message ? withVisemes(message, k) : message; // a pose (scrubbing); silence and other messages have nothing to map
+}
+const toPinkTrombone = (message) => {
+  send({ to: ["pink-trombone"], type: "message", ...message });
+  if (avatarOn.checked)
+    send({
+      to: ["samuel-morphtargets"],
+      type: "message",
+      ...forAvatar(message),
+    });
+};
 
 // Playback can be the articulation on Pink Trombone (another tab), the original recording here, or both together.
 // It resumes from playPos: where you paused, or where you last clicked on the graphs. Stop rewinds to the start.

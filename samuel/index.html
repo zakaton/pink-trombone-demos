@@ -2,6 +2,7 @@
   <head>
     <title>Samuel</title>
     <script src="../src/utils.js"></script>
+    <script src="../src/phoneme-morph-targets.js"></script>
     <style>
       :root {
         --bg: #17131c;
@@ -250,6 +251,28 @@
             ><input type="checkbox" id="avatarOn" checked /> also drive
             avatar</label
           >
+          <label
+            title="how the avatar's mouth is made. 'maps': the articulation maps you set up in /samuel-morphtargets. 'phoneme table': the mouth shapes of the phonemes (the table from /lip-sync), mixing the phonemes whose articulation is closest. Needs /samuel-morphtargets open with 'Follow' ticked"
+            >avatar mouth
+            <select id="avatarMode">
+              <option value="maps">articulation maps</option>
+              <option value="phonemes">phoneme table</option>
+            </select></label
+          >
+          <label
+            id="avatarKLabel"
+            title="how many of the closest phonemes are mixed"
+            hidden
+            >mix nearest
+            <input
+              type="number"
+              id="avatarK"
+              value="3"
+              min="1"
+              max="8"
+              step="1"
+              style="width: 52px"
+          /></label>
           <label
             ><input type="checkbox" id="simplify" /> simplify keyframes</label
           >

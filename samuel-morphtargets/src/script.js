@@ -1516,6 +1516,8 @@ const REMOTE_KEYS = {
   intensity: "intensity",
 };
 const follow = {
+  mt: false,
+  mtNames: new Set(),
   cur: {
     tongueIndex: 12.9,
     tongueDiameter: 2.43,
@@ -1558,6 +1560,10 @@ const pick = (source) => {
   )
     out.voiceness =
       Math.acos(1 - clamp(Number(source.tenseness), 0, 1)) / (Math.PI / 2);
+  // "mt.<morph target>": morph target values the sender worked out itself (/samuel with "avatar mouth: phoneme table")
+  for (const key in source)
+    if (key.startsWith("mt.") && Number.isFinite(Number(source[key])))
+      out[key] = Number(source[key]);
   return out;
 };
 // ---------------------------------------------------------------- set a map's input from other pages
@@ -1720,7 +1726,22 @@ function onRemote(message) {
           .map((k) => ({ time: Number(k.time), ...pick(k) }))
           .sort((a, b) => a.time - b.time)
       : [];
+  const noteMt = (keys) => {
+    // the morph targets a sender sent directly: remember their names, start unknown ones at 0
+    for (const key of keys)
+      if (key.startsWith("mt.")) {
+        follow.mtNames.add(key.slice(3));
+        if (follow.cur[key] === undefined) follow.cur[key] = 0;
+      }
+  };
   if (frames.length) {
+    const mtKeys = new Set(
+      frames.flatMap((f) =>
+        Object.keys(f).filter((key) => key.startsWith("mt.")),
+      ),
+    );
+    noteMt(mtKeys);
+    follow.mt = mtKeys.size > 0; // an utterance with them drives the face directly; one without goes through the maps
     if (lastKeyframe) {
       Object.assign(
         follow.cur,
@@ -1736,7 +1757,13 @@ function onRemote(message) {
       };
   } else {
     if (lastKeyframe) follow.playback = null; // Pink Trombone stops what it was playing
-    Object.assign(follow.cur, pick(message)); // a pose: scrubbing, holding a pitch, silence
+    const pose = pick(message),
+      poseKeys = Object.keys(pose);
+    noteMt(poseKeys);
+    if (poseKeys.some((key) => key.startsWith("mt."))) follow.mt = true;
+    else if (poseKeys.some((key) => key !== "intensity" && key !== "voiceness"))
+      follow.mt = false; // a pose with only articulation: the maps again
+    Object.assign(follow.cur, pose); // a pose: scrubbing, holding a pitch, silence
   }
   wakeFollower();
 }
@@ -1772,18 +1799,31 @@ function followFrame(now) {
   const p = follow.playback;
   if (p) {
     const t = (now - p.start) / 1000;
-    for (const name of [...Object.values(REMOTE_KEYS), "voiceness"])
+    for (const name of [
+      ...Object.values(REMOTE_KEYS),
+      "voiceness",
+      ...[...follow.mtNames].map((n) => "mt." + n),
+    ])
       follow.cur[name] = sampleKeyframes(p, name, t);
     if (t > p.frames[p.frames.length - 1].time) follow.playback = null; // finished: the last values stay in follow.cur
   }
   const sounding =
     follow.cur.intensity >= Math.max(0.05, settings().minIntensity ?? 0) &&
     voicenessOk(follow.cur.voiceness); // while Pink Trombone is silent the face relaxes to neutral
-  const result = sounding ? blend(follow.cur, config.maps, settings()) : null,
-    target = result?.values ?? {},
-    k = 1 - settings().smoothing,
+  // with morph targets sent along (phoneme table) they are used as they are; otherwise the maps blend the articulation
+  const direct = follow.mt && sounding;
+  const result =
+    sounding && !follow.mt ? blend(follow.cur, config.maps, settings()) : null;
+  const target = direct
+    ? Object.fromEntries(
+        [...follow.mtNames].map((n) => [n, follow.cur["mt." + n] ?? 0]),
+      )
+    : (result?.values ?? {});
+  const k = 1 - settings().smoothing,
     damp = dampGain(follow.cur.intensity);
-  for (const name of config.targets) {
+  for (const name of follow.mtNames.size
+    ? new Set([...config.targets, ...follow.mtNames])
+    : config.targets) {
     smoothed[name] =
       (smoothed[name] ?? 0) +
       ((target[name] ?? 0) * damp - (smoothed[name] ?? 0)) * k;
@@ -1791,7 +1831,11 @@ function followFrame(now) {
   }
   for (const [id, bar] of bars)
     bar.style.width = `${Math.round((result?.weights.get(id) ?? 0) * 100)}%`;
-  $("followState").textContent = sounding ? "following" : "quiet";
+  $("followState").textContent = sounding
+    ? follow.mt
+      ? "following (phoneme table)"
+      : "following"
+    : "quiet";
   if (follow.playback || now - follow.lastMessage < 1500)
     follow.raf = requestAnimationFrame(followFrame);
   else {
