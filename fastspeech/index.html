@@ -1,0 +1,1861 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FastSpeech 2 prosody editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE: precise studio tool; IDEA: a piano roll where every phoneme is a note;
+   PICTURE: the editable timeline (pitch notes, energy bars, phoneme strip); COLOUR: steel, ink, alarm red, teal;
+   TYPE: Inter Tight / Inter / JetBrains Mono for ARPAbet; LAYOUT: controls, big editor, file + engine cards. */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#e9edf0, #14171a);
+        --panel: light-dark(#fff, #1d2125);
+        --ink: light-dark(#111417, #eef1f3);
+        --mute: light-dark(#5b6670, #9aa5ae);
+        --line: light-dark(#cfd6dc, #2d3338);
+        --red: #e8251a;
+        --teal: light-dark(#0f8b8d, #3cc6c8);
+        --lane: light-dark(#f4f6f8, #171a1d);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 Inter,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2 {
+        font-family: "Inter Tight", Inter, sans-serif;
+        line-height: 1.05;
+        margin: 0;
+        text-wrap: balance;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: clamp(20px, 3.5vw, 44px) max(4vw, 16px);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <style>
+        header {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px 24px;
+          align-items: end;
+          justify-content: space-between;
+          margin-bottom: 18px;
+        }
+        header h1 {
+          font-size: clamp(28px, 4.2vw, 44px);
+        }
+        header p {
+          margin: 6px 0 0;
+          color: var(--mute);
+          max-width: 70ch;
+        }
+        .status {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        .dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background: var(--line);
+          flex: none;
+        }
+        .dot.ok {
+          background: #2fae5b;
+        }
+        .dot.busy {
+          background: var(--red);
+          animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+          50% {
+            opacity: 0.3;
+          }
+        }
+      </style>
+      <header>
+        <div>
+          <h1>FastSpeech 2 prosody editor</h1>
+          <p>
+            Your exported FastSpeech 2 + HiFi-GAN, running locally. Every
+            phoneme is a note: drag it up or down to set its pitch, drag its
+            edge to change its length, drag its bar to change its energy.
+          </p>
+        </div>
+        <div class="status">
+          <span class="dot" id="dot"></span
+          ><span id="status">Load the fs2_onnx folder to start</span>
+        </div>
+      </header>
+
+      <style>
+        .card {
+          background: var(--panel);
+          border: 1px solid var(--line);
+          border-radius: 14px;
+        }
+        .top {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 14px;
+          padding: 16px 18px;
+        }
+        @media (max-width: 760px) {
+          .top {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        textarea {
+          width: 100%;
+          min-height: 84px;
+          resize: vertical;
+          font:
+            16px/1.5 Inter,
+            sans-serif;
+          color: var(--ink);
+          background: transparent;
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          padding: 10px 12px;
+        }
+        textarea:focus,
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible {
+          outline: 2px solid var(--red);
+          outline-offset: 2px;
+        }
+        .row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+        }
+        .col {
+          display: grid;
+          gap: 10px;
+          align-content: start;
+        }
+        button,
+        .file,
+        select {
+          font:
+            500 15px Inter,
+            sans-serif;
+          min-height: 44px;
+          padding: 0 16px;
+          border-radius: 10px;
+          border: 1px solid var(--line);
+          background: transparent;
+          color: var(--ink);
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+        select {
+          padding: 0 10px;
+        }
+        button.primary {
+          background: var(--red);
+          border-color: var(--red);
+          color: #fff;
+        }
+        button:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+        }
+        .file input {
+          display: none;
+        }
+        label.sl {
+          display: grid;
+          grid-template-columns: 7.5em minmax(0, 1fr) 4.2em;
+          align-items: center;
+          gap: 10px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        label.sl output {
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          color: var(--ink);
+        }
+        input[type="range"] {
+          accent-color: var(--red);
+          width: 100%;
+        }
+        .chk {
+          gap: 6px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+      </style>
+      <section class="card">
+        <div class="top">
+          <div class="col">
+            <textarea id="text" spellcheck="false">
+Wait, you really built this yourself? That's amazing!</textarea
+            >
+            <div class="row">
+              <button class="primary" id="go" disabled>Synthesize</button>
+              <button id="play" disabled>Play</button>
+              <button id="dl" disabled>Download WAV</button>
+              <label class="row chk"
+                ><input type="checkbox" id="auto" checked /> Play after each
+                edit</label
+              >
+              <span class="chk" style="font-size: 13px"
+                >Enter to synthesize · Shift+Enter for a new line</span
+              >
+            </div>
+          </div>
+          <div class="col" style="min-width: min(340px, 100%)">
+            <label class="sl"
+              >Speed
+              <input
+                type="range"
+                id="speed"
+                min="0.5"
+                max="2"
+                step="0.05"
+                value="1"
+              /><output id="speedV">1.00×</output></label
+            >
+            <label class="sl"
+              >Pitch shift
+              <input
+                type="range"
+                id="pshift"
+                min="-2"
+                max="2"
+                step="0.05"
+                value="0"
+              /><output id="pshiftV">0.00</output></label
+            >
+            <label class="sl"
+              >Pitch range
+              <input
+                type="range"
+                id="prange"
+                min="0"
+                max="2.5"
+                step="0.05"
+                value="1"
+              /><output id="prangeV">100%</output></label
+            >
+            <label class="sl"
+              >Energy shift
+              <input
+                type="range"
+                id="eshift"
+                min="-2"
+                max="2"
+                step="0.05"
+                value="0"
+              /><output id="eshiftV">0.00</output></label
+            >
+            <label class="sl"
+              >Energy range
+              <input
+                type="range"
+                id="erange"
+                min="0"
+                max="2.5"
+                step="0.05"
+                value="1"
+              /><output id="erangeV">100%</output></label
+            >
+          </div>
+        </div>
+      </section>
+
+      <style>
+        .editor {
+          margin-top: 14px;
+          overflow: hidden;
+        }
+        .bar {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+          justify-content: space-between;
+          padding: 12px 16px;
+          border-bottom: 1px solid var(--line);
+        }
+        .scroller {
+          overflow-x: auto;
+          position: relative;
+          background: var(--lane);
+        }
+        #roll {
+          display: block;
+          touch-action: none;
+        }
+        .empty {
+          padding: 60px 20px;
+          text-align: center;
+          color: var(--mute);
+        }
+        .legend {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 14px;
+          font-size: 13px;
+          color: var(--mute);
+          padding: 10px 16px;
+          border-top: 1px solid var(--line);
+        }
+        .sw {
+          display: inline-block;
+          width: 18px;
+          height: 4px;
+          border-radius: 2px;
+          vertical-align: middle;
+          margin-right: 6px;
+        }
+      </style>
+      <section class="card editor">
+        <div class="bar">
+          <label class="row chk" style="gap: 8px"
+            >Zoom
+            <input
+              type="range"
+              id="zoom"
+              min="3"
+              max="20"
+              step="1"
+              value="8"
+              style="width: 120px"
+          /></label>
+          <div class="row">
+            <button id="resetPitch" disabled>Reset pitch &amp; energy</button>
+            <button id="resetTime" disabled>Reset timing</button>
+          </div>
+        </div>
+        <div class="scroller" id="scroller">
+          <div class="empty" id="empty">
+            Synthesize a sentence to edit it here.
+          </div>
+          <canvas id="roll" hidden></canvas>
+        </div>
+        <div class="legend">
+          <span
+            ><i class="sw" style="background: var(--red)"></i>Pitch used (solid
+            = your override)</span
+          >
+          <span
+            ><i class="sw" style="background: var(--mute)"></i>Model's
+            prediction</span
+          >
+          <span><i class="sw" style="background: var(--teal)"></i>Energy</span>
+          <span
+            >Shift-drag moves a whole word · double-click clears a phoneme ·
+            pitch and energy are in the model's normalised units</span
+          >
+        </div>
+      </section>
+
+      <style>
+        .grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+          gap: 14px;
+          margin-top: 14px;
+        }
+        @media (max-width: 820px) {
+          .grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .pad {
+          padding: 16px 18px;
+        }
+        .pad h2 {
+          font-size: 17px;
+          margin-bottom: 10px;
+        }
+        dl {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          gap: 6px 14px;
+          margin: 0;
+          font-size: 14px;
+        }
+        dt {
+          color: var(--mute);
+        }
+        dd {
+          margin: 0;
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          overflow-wrap: anywhere;
+        }
+        .small {
+          font-size: 13px;
+          color: var(--mute);
+          margin: 10px 0 0;
+        }
+        code,
+        .ph {
+          font-family: "JetBrains Mono", monospace;
+          font-size: 13px;
+          overflow-wrap: anywhere;
+        }
+        .ph {
+          color: var(--mute);
+          line-height: 1.8;
+        }
+        .ph i {
+          color: var(--red);
+          font-style: normal;
+        }
+      </style>
+      <div class="grid">
+        <div class="card pad">
+          <h2>Model files</h2>
+          <div class="row">
+            <button id="loadUrl">Load from ./fs2_onnx/</button>
+            <label class="file"
+              >Choose fs2_onnx folder…<input
+                type="file"
+                id="folder"
+                webkitdirectory
+                multiple
+            /></label>
+          </div>
+          <div class="row" style="margin-top: 10px">
+            <label class="row chk" style="gap: 8px"
+              >Vocoder runs on
+              <select id="ep">
+                <option value="auto">Auto (GPU if available)</option>
+                <option value="webgpu">WebGPU</option>
+                <option value="wasm">CPU (WASM)</option>
+              </select>
+            </label>
+            <label class="row chk"
+              ><input type="checkbox" id="partial" checked /> Re-render only
+              around edits</label
+            >
+          </div>
+          <p class="small">
+            Put this page next to the <code>fs2_onnx</code> folder and open it
+            through <code>python3 serve.py</code>, or use the folder picker. On
+            load the page tests the int8 acoustic model and the fp16/WebGPU
+            vocoder against the fp32 CPU output and only uses the ones that
+            match; results appear under Engine.
+          </p>
+          <p class="small">
+            Phonemes (<i style="color: var(--red); font-style: normal">red</i> =
+            guessed, not in the dictionary):
+          </p>
+          <div class="ph" id="ph">—</div>
+        </div>
+        <div class="card pad">
+          <h2>Engine</h2>
+          <dl>
+            <dt>Acoustic model</dt>
+            <dd id="eA">—</dd>
+            <dt>Vocoder</dt>
+            <dd id="eV">—</dd>
+            <dt>Acoustic time</dt>
+            <dd id="tA">—</dd>
+            <dt>Vocoder time</dt>
+            <dd id="tV">—</dd>
+            <dt>Audio length</dt>
+            <dd id="tL">—</dd>
+            <dt>Real-time factor</dt>
+            <dd id="tR">—</dd>
+            <dt>Last render</dt>
+            <dd id="tM">—</dd>
+          </dl>
+          <p class="small" id="note"></p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+      {
+        const $ = (id) => document.getElementById(id);
+        const setStatus = (m, s) => {
+          $("status").textContent = m;
+          $("dot").className = "dot " + (s || "");
+        };
+
+        /* ================= text -> ARPAbet (CMU dict + fallbacks) ================= */
+        const ONES =
+          "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
+            " ",
+          );
+        const TENS =
+          " ten twenty thirty forty fifty sixty seventy eighty ninety".split(
+            " ",
+          );
+        function under1000(n) {
+          const s = [];
+          if (n >= 100) {
+            s.push(ONES[Math.floor(n / 100)], "hundred");
+            n %= 100;
+          }
+          if (n >= 20)
+            s.push(
+              TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : ""),
+            );
+          else if (n > 0 || !s.length) s.push(ONES[n]);
+          return s.join(" ");
+        }
+        function cardinal(n) {
+          if (n === 0) return "zero";
+          const sc = ["", "thousand", "million", "billion", "trillion"];
+          const o = [];
+          let i = 0;
+          while (n > 0 && i < sc.length) {
+            const c = n % 1000;
+            if (c) o.unshift(under1000(c) + (sc[i] ? " " + sc[i] : ""));
+            n = Math.floor(n / 1000);
+            i++;
+          }
+          return o.join(" ");
+        }
+        function year(n) {
+          if (n === 2000) return "two thousand";
+          if (n > 2000 && n < 2010) return "two thousand " + ONES[n % 10];
+          if (n % 100 === 0) return cardinal(n / 100) + " hundred";
+          const lo = n % 100;
+          return (
+            cardinal(Math.floor(n / 100)) +
+            " " +
+            (lo < 10 ? "oh " + ONES[lo] : cardinal(lo))
+          );
+        }
+        function ordinal(n) {
+          const w = cardinal(n).split(" "),
+            l = w.pop();
+          const irr = {
+            one: "first",
+            two: "second",
+            three: "third",
+            five: "fifth",
+            eight: "eighth",
+            nine: "ninth",
+            twelve: "twelfth",
+          };
+          w.push(
+            irr[l] || (l.endsWith("y") ? l.slice(0, -1) + "ieth" : l + "th"),
+          );
+          return w.join(" ");
+        }
+        const ABBR = {
+          mrs: "missus",
+          mr: "mister",
+          dr: "doctor",
+          st: "saint",
+          co: "company",
+          jr: "junior",
+          lt: "lieutenant",
+          sgt: "sergeant",
+          capt: "captain",
+          ltd: "limited",
+          vs: "versus",
+        };
+        function normalize(t) {
+          t = t
+            .normalize("NFKD")
+            .replace(/[̀-ͯ]/g, "")
+            .replace(/[‘’]/g, "'")
+            .replace(/[“”]/g, '"')
+            .replace(/…/g, "...")
+            .replace(/[—–]/g, ", ");
+          t = t
+            .replace(/(\d),(\d{3})/g, "$1$2")
+            .replace(/£(\d+)/g, "$1 pounds");
+          t = t.replace(/\$(\d+)(?:\.(\d{1,2}))?/g, (_, d, c) => {
+            const D = +d,
+              C = c ? +c.padEnd(2, "0") : 0;
+            const ds = D
+                ? `${cardinal(D)} ${D === 1 ? "dollar" : "dollars"}`
+                : "",
+              cs = C ? `${cardinal(C)} ${C === 1 ? "cent" : "cents"}` : "";
+            return ds && cs ? `${ds}, ${cs}` : ds || cs || "zero dollars";
+          });
+          t = t
+            .replace(/(\d+(?:\.\d+)?)\s?%/g, "$1 percent")
+            .replace(/(\d+)(st|nd|rd|th)\b/gi, (_, n) => ordinal(+n));
+          t = t.replace(
+            /(\d+)\.(\d+)/g,
+            (_, a, b) =>
+              cardinal(+a) +
+              " point " +
+              b
+                .split("")
+                .map((d) => ONES[d])
+                .join(" "),
+          );
+          t = t.replace(/\d+/g, (m) => {
+            const n = +m;
+            return n > 1000 && n < 3000 && m.length === 4
+              ? year(n)
+              : cardinal(n);
+          });
+          t = t
+            .replace(/&/g, " and ")
+            .replace(/\+/g, " plus ")
+            .replace(/@/g, " at ")
+            .toLowerCase();
+          t = t.replace(/\b([a-z]+)\./g, (m, w) => ABBR[w] || m);
+          return t
+            .replace(/[-/_]/g, " ")
+            .replace(/[;:]/g, ",")
+            .replace(/[^a-z'.,?! ]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        }
+        let CMU = null;
+        const LETTERS = {
+          a: "EY1",
+          b: "B IY1",
+          c: "S IY1",
+          d: "D IY1",
+          e: "IY1",
+          f: "EH1 F",
+          g: "JH IY1",
+          h: "EY1 CH",
+          i: "AY1",
+          j: "JH EY1",
+          k: "K EY1",
+          l: "EH1 L",
+          m: "EH1 M",
+          n: "EH1 N",
+          o: "OW1",
+          p: "P IY1",
+          q: "K Y UW1",
+          r: "AA1 R",
+          s: "EH1 S",
+          t: "T IY1",
+          u: "Y UW1",
+          v: "V IY1",
+          w: "D AH1 B AH0 L Y UW0",
+          x: "EH1 K S",
+          y: "W AY1",
+          z: "Z IY1",
+        };
+        const RULES = [
+          ["tion", "SH AH0 N"],
+          ["sion", "ZH AH0 N"],
+          ["ture", "CH ER0"],
+          ["ough", "AO1"],
+          ["augh", "AO1"],
+          ["eigh", "EY1"],
+          ["igh", "AY1"],
+          ["tch", "CH"],
+          ["dge", "JH"],
+          ["sch", "S K"],
+          ["ch", "CH"],
+          ["sh", "SH"],
+          ["th", "TH"],
+          ["ph", "F"],
+          ["wh", "W"],
+          ["ck", "K"],
+          ["ng", "NG"],
+          ["qu", "K W"],
+          ["kn", "N"],
+          ["wr", "R"],
+          ["gh", ""],
+          ["ee", "IY1"],
+          ["ea", "IY1"],
+          ["oo", "UW1"],
+          ["ou", "AW1"],
+          ["ow", "OW1"],
+          ["oi", "OY1"],
+          ["oy", "OY1"],
+          ["ai", "EY1"],
+          ["ay", "EY1"],
+          ["au", "AO1"],
+          ["aw", "AO1"],
+          ["ew", "UW1"],
+          ["ie", "IY1"],
+          ["ei", "EY1"],
+          ["oa", "OW1"],
+          ["ar", "AA1 R"],
+          ["or", "AO1 R"],
+          ["er", "ER0"],
+          ["ir", "ER1"],
+          ["ur", "ER1"],
+          ["a", "AE1"],
+          ["b", "B"],
+          ["d", "D"],
+          ["e", "EH1"],
+          ["f", "F"],
+          ["h", "HH"],
+          ["i", "IH1"],
+          ["j", "JH"],
+          ["k", "K"],
+          ["l", "L"],
+          ["m", "M"],
+          ["n", "N"],
+          ["o", "AA1"],
+          ["p", "P"],
+          ["r", "R"],
+          ["s", "S"],
+          ["t", "T"],
+          ["u", "AH1"],
+          ["v", "V"],
+          ["w", "W"],
+          ["x", "K S"],
+          ["z", "Z"],
+          ["'", ""],
+        ];
+        const LONG = { a: "EY1", e: "IY1", i: "AY1", o: "OW1", u: "UW1" };
+        function rulesG2P(w) {
+          const out = [];
+          let i = 0;
+          const mg = /^(.*[^aeiou]|)([aeiou])([^aeiouwxy])e$/.exec(w),
+            mp = mg && w.length > 3 ? mg[1].length : -1;
+          if (mp >= 0) w = w.slice(0, -1);
+          while (i < w.length) {
+            const ch = w[i],
+              nx = w[i + 1] || "";
+            if (i === mp && LONG[ch]) {
+              out.push(LONG[ch]);
+              i++;
+              continue;
+            }
+            if (ch === "c") {
+              out.push(/[eiy]/.test(nx) ? "S" : "K");
+              i += nx === "c" ? 2 : 1;
+              continue;
+            }
+            if (ch === "g") {
+              out.push(/[eiy]/.test(nx) && i > 0 ? "JH" : "G");
+              i += nx === "g" ? 2 : 1;
+              continue;
+            }
+            if (ch === "y") {
+              out.push(
+                i === 0
+                  ? "Y"
+                  : i === w.length - 1
+                    ? w.length <= 3
+                      ? "AY1"
+                      : "IY0"
+                    : "IH1",
+              );
+              i++;
+              continue;
+            }
+            if (ch === nx && !/[aeiou]/.test(ch)) {
+              i++;
+              continue;
+            }
+            const r = RULES.find(([g]) => w.startsWith(g, i));
+            if (!r) {
+              i++;
+              continue;
+            }
+            if (r[1]) out.push(...r[1].split(" "));
+            i += r[0].length;
+          }
+          let seen = false;
+          return out.map((p) => {
+            if (!/\d$/.test(p)) return p;
+            if (!seen) {
+              seen = true;
+              return p;
+            }
+            const r = p.replace(/\d$/, "0");
+            return /^(EH|AE|AA|AH)0$/.test(r) ? "AH0" : r;
+          });
+        }
+        const lookup = (w) => (CMU[w] ? CMU[w].split(" ") : null);
+        function wordG2P(w) {
+          const p = lookup(w);
+          if (p) return { p, oov: false };
+          for (const [suf, add] of [
+            ["'s", "Z"],
+            ["s", "Z"],
+            ["es", "IH0 Z"],
+            ["ed", "D"],
+            ["d", "D"],
+            ["ing", "IH0 NG"],
+            ["ly", "L IY0"],
+            ["er", "ER0"],
+            ["ers", "ER0 Z"],
+          ])
+            if (w.endsWith(suf) && w.length > suf.length + 2) {
+              const b =
+                lookup(w.slice(0, -suf.length)) ||
+                (suf === "ing" && lookup(w.slice(0, -3) + "e"));
+              if (b) return { p: [...b, ...add.split(" ")], oov: false };
+            }
+          if (w.length <= 4 && !/[aeiouy]/.test(w))
+            return {
+              p: w
+                .split("")
+                .flatMap((c) => (LETTERS[c] || "").split(" ").filter(Boolean)),
+              oov: true,
+            };
+          return { p: rulesG2P(w), oov: true };
+        }
+        async function ensureDict() {
+          if (!CMU)
+            CMU = (
+              await import("https://cdn.jsdelivr.net/npm/cmu-pronouncing-dictionary@3.0.0/index.js")
+            ).dictionary;
+        }
+        function g2p(text) {
+          // -> [{tok, word, oov}]
+          const toks =
+            normalize(text).match(/\.\.\.|[a-z]+(?:'[a-z]+)*|[.,?!]/g) || [];
+          const out = [];
+          let w = 0;
+          for (const t of toks) {
+            if (/^[a-z]/.test(t)) {
+              const { p, oov } = wordG2P(t);
+              for (const ph of p) out.push({ tok: ph, word: w, oov, text: t });
+              w++;
+            } else out.push({ tok: t === "..." ? ".." : t, word: -1 });
+          }
+          return out;
+        }
+
+        /* ================= inference worker (keeps the page responsive) ================= */
+        const ORT_URL =
+          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        const THREADS = self.crossOriginIsolated
+          ? Math.min(8, navigator.hardwareConcurrency || 2)
+          : 1;
+        const WORKER_SRC = [
+          "importScripts('" + ORT_URL + "ort.webgpu.min.js');",
+          "ort.env.wasm.wasmPaths = '" + ORT_URL + "';",
+          "ort.env.wasm.numThreads = " + THREADS + ";",
+          "try { ort.env.webgpu.powerPreference = 'high-performance'; } catch (e) {}",
+          "const SS = {};",
+          "onmessage = async function (ev) {",
+          "  const m = ev.data;",
+          "  try {",
+          "    let r = null; const tr = [];",
+          "    if (m.cmd === 'create') { if (SS[m.key]) { await SS[m.key].release(); } SS[m.key] = await ort.InferenceSession.create(new Uint8Array(m.bytes), m.opts); }",
+          "    else if (m.cmd === 'release') { if (SS[m.key]) { await SS[m.key].release(); delete SS[m.key]; } }",
+          "    else if (m.cmd === 'gpu') { try { r = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { r = false; } }",
+          "    else if (m.cmd === 'run') {",
+          "      const feeds = {}; for (const k in m.feeds) { const v = m.feeds[k]; feeds[k] = new ort.Tensor(v.type, v.data, v.dims); }",
+          "      const t0 = performance.now(); const out = await SS[m.key].run(feeds); const ms = performance.now() - t0;",
+          "      r = { ms: ms, out: {} };",
+          "      for (const k in out) { const t = out[k]; const d = t.data.slice(); r.out[k] = { type: t.type, data: d, dims: t.dims }; tr.push(d.buffer); }",
+          "    }",
+          "    postMessage({ id: m.id, ok: true, r: r }, tr);",
+          "  } catch (e) { postMessage({ id: m.id, ok: false, err: String((e && e.message) || e) }); }",
+          "};",
+        ].join("\n");
+        const W = new Worker(
+          URL.createObjectURL(
+            new Blob([WORKER_SRC], { type: "text/javascript" }),
+          ),
+        );
+        let rid = 0;
+        const pend = {};
+        W.onmessage = ({ data }) => {
+          const p = pend[data.id];
+          delete pend[data.id];
+          data.ok ? p.res(data.r) : p.rej(new Error(data.err));
+        };
+        W.onerror = (e) =>
+          setStatus(
+            "Worker error: " + (e.message || "could not start ONNX Runtime"),
+            "",
+          );
+        const call = (msg, tr = []) =>
+          new Promise((res, rej) => {
+            const id = ++rid;
+            pend[id] = { res, rej };
+            W.postMessage({ ...msg, id }, tr);
+          });
+        const createSess = async (key, file, opts) => {
+          const bytes = await getFile(file);
+          await call({ cmd: "create", key, bytes, opts }, [bytes]);
+        };
+        const runSess = (key, feeds) => call({ cmd: "run", key, feeds });
+        const release = (key) => call({ cmd: "release", key }).catch(() => {});
+        const hasWebGPU = () => call({ cmd: "gpu" }).catch(() => false);
+        const threadNote = self.crossOriginIsolated
+          ? `CPU work uses ${THREADS} threads.`
+          : "CPU work is limited to 1 thread; serve the page with serve.py to allow more.";
+        $("note").textContent = threadNote;
+
+        /* ================= model files + self-test ================= */
+        let M = null,
+          vocab = null,
+          getFile = null,
+          REF = null,
+          acKey = "acRef",
+          vocKey = "vocRef",
+          HOP = 0,
+          NB = 80;
+        const CPU = {
+          executionProviders: ["wasm"],
+          graphOptimizationLevel: "all",
+        };
+        const GPU = {
+          executionProviders: ["webgpu", "wasm"],
+          graphOptimizationLevel: "all",
+          preferredOutputLocation: "cpu",
+        };
+        const T64 = (a, dims) => ({
+          type: "int64",
+          data: BigInt64Array.from(a, (x) => BigInt(Math.round(x))),
+          dims,
+        });
+        const T32 = (a, dims) => ({
+          type: "float32",
+          data: Float32Array.from(a),
+          dims,
+        });
+        const decode = (b) => new TextDecoder().decode(b);
+        const testLog = [];
+
+        async function fromUrl(base) {
+          getFile = async (n) => {
+            const r = await fetch(base + n);
+            if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`);
+            return r.arrayBuffer();
+          };
+          await loadAll();
+        }
+        async function fromFolder(files) {
+          const map = {};
+          for (const f of files)
+            map[f.webkitRelativePath.split("/").slice(1).join("/")] = f;
+          getFile = async (n) => {
+            if (!map[n]) throw new Error(`${n} is not in the chosen folder`);
+            return map[n].arrayBuffer();
+          };
+          await loadAll();
+        }
+        async function loadAll() {
+          try {
+            $("go").disabled = true;
+            setStatus("Reading manifest…", "busy");
+            M = JSON.parse(decode(await getFile("manifest.json")));
+            vocab = JSON.parse(
+              decode(await getFile(M.vocab_file || "vocab.json")),
+            );
+            await buildReference();
+            await chooseAcoustic();
+            await loadVocoder();
+            setStatus("Loading pronunciation dictionary…", "busy");
+            await ensureDict();
+            const ex = M.example;
+            if (ex) {
+              const ours = g2p(ex.text).map((x) => x.tok),
+                theirs = ex.tokens.filter((t) => t !== M.eos_token);
+              if (ours.join(" ") !== theirs.join(" "))
+                $("note").textContent +=
+                  ` Note: this page's phonemizer gives "${ours.join(" ")}" for "${ex.text}" where the Python tokenizer gives "${theirs.join(" ")}"; pronunciation may differ slightly.`;
+            }
+            $("go").disabled = false;
+            if (!REF.bad) setStatus("Ready", "ok");
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+        }
+
+        function corr(a, b) {
+          const n = Math.min(a.length, b.length);
+          if (n < 2) return 0;
+          let ma = 0,
+            mb = 0;
+          for (let i = 0; i < n; i++) {
+            ma += a[i];
+            mb += b[i];
+          }
+          ma /= n;
+          mb /= n;
+          let sab = 0,
+            saa = 0,
+            sbb = 0;
+          for (let i = 0; i < n; i++) {
+            const x = a[i] - ma,
+              y = b[i] - mb;
+            sab += x * y;
+            saa += x * x;
+            sbb += y * y;
+          }
+          return sab / Math.sqrt(saa * sbb || 1);
+        }
+        const clipped = (w) => {
+          let c = 0;
+          for (const v of w) if (Math.abs(v) > 0.97) c++;
+          return c / w.length;
+        };
+        function baseFeeds(ids, o = {}) {
+          const T = ids.length,
+            nan = () => new Float32Array(T).fill(NaN);
+          const f = {
+            input_ids: T64(ids, [1, T]),
+            speed: T32([o.speed ?? 1], [1]),
+            duration_scale: T32(new Float32Array(T).fill(1), [1, T]),
+            duration_override: T32(o.durOv ?? nan(), [1, T]),
+            pitch_shift: T32([o.pshift ?? 0], [1]),
+            pitch_range: T32([o.prange ?? 1], [1]),
+            pitch_override: T32(o.pOv ?? nan(), [1, T]),
+            energy_shift: T32([o.eshift ?? 0], [1]),
+            energy_range: T32([o.erange ?? 1], [1]),
+            energy_override: T32(o.eOv ?? nan(), [1, T]),
+          };
+          for (const [name, spec] of Object.entries(M.inputs || {}))
+            if (!(name in f))
+              // speaker / language inputs, if the checkpoint has them
+              f[name] =
+                spec.dtype === "int64"
+                  ? T64([spec.default ?? 0], [1])
+                  : T32(new Float32Array(spec.shape.at(-1)), [
+                      1,
+                      spec.shape.at(-1),
+                    ]);
+          return f;
+        }
+        async function buildReference() {
+          setStatus(
+            "Loading reference models (fp32, CPU) for the self-test…",
+            "busy",
+          );
+          await createSess("acRef", M.files.acoustic.file, CPU);
+          await createSess("vocRef", M.files.vocoder.file, CPU);
+          const ids = M.example?.ids || [
+            vocab.HH,
+            vocab.AH0,
+            vocab.L,
+            vocab.OW1,
+            M.eos_id,
+          ];
+          const ro = (await runSess("acRef", baseFeeds(ids))).out,
+            mel = ro.mel;
+          const wav = (await runSess("vocRef", { mel })).out.waveform.data;
+          REF = {
+            ids,
+            mel,
+            wav,
+            dur: Array.from(ro.durations.data, Number),
+            bad: clipped(wav) > 0.005,
+          };
+          NB = mel.dims[2];
+          const hop = wav.length / mel.dims[1];
+          HOP = Number.isInteger(hop) ? hop : 0; // partial re-rendering needs an exact samples-per-frame
+          testLog.length = 0;
+          testLog.push(
+            `reference fp32/CPU: ${(clipped(wav) * 100).toFixed(1)}% clipped`,
+          );
+        }
+        async function chooseAcoustic() {
+          acKey = "acRef";
+          let label = `${M.files.acoustic.file} · CPU`;
+          if (M.files.acoustic_int8) {
+            setStatus("Testing int8 acoustic model…", "busy");
+            try {
+              await createSess("ac8", M.files.acoustic_int8.file, CPU);
+              // int8 may round a phoneme's length differently by a frame; that is fine. Judge the sound with the
+              // reference timing forced, and separately check the total length stays close.
+              const free = (await runSess("ac8", baseFeeds(REF.ids))).out;
+              const dur8 = Array.from(free.durations.data, Number);
+              const tot = (a) => a.reduce((x, y) => x + y, 0),
+                lenDiff = Math.abs(tot(dur8) - tot(REF.dur)) / tot(REF.dur);
+              const moved = dur8.filter((d, i) => d !== REF.dur[i]).length;
+              const m = (
+                await runSess(
+                  "ac8",
+                  baseFeeds(REF.ids, { durOv: Float32Array.from(REF.dur) }),
+                )
+              ).out.mel.data;
+              const c =
+                m.length === REF.mel.data.length ? corr(m, REF.mel.data) : 0;
+              const ok = c >= 0.99 && lenDiff <= 0.05;
+              testLog.push(
+                `int8 acoustic: mel corr ${c.toFixed(3)} at equal timing, ${moved} of ${dur8.length} phoneme lengths differ, total length ${lenDiff >= 0.0005 ? (lenDiff * 100).toFixed(1) + "% off" : "identical"} → ${ok ? "OK" : "rejected"}`,
+              );
+              if (ok) {
+                acKey = "ac8";
+                label = `${M.files.acoustic_int8.file} · CPU`;
+              } else await release("ac8");
+            } catch (e) {
+              testLog.push(`int8 acoustic failed to load: ${e.message}`);
+            }
+          }
+          $("eA").textContent = label;
+          REF.nBase = testLog.length;
+        }
+        async function loadVocoder() {
+          let want = $("ep").value;
+          if (want === "auto" || want === "webgpu")
+            want = (await hasWebGPU()) ? "webgpu" : "wasm";
+          const F = M.files,
+            cands = [];
+          testLog.length = REF.nBase;
+          if (want === "webgpu") {
+            if (F.vocoder_fp16) cands.push(["vocG16", F.vocoder_fp16.file]);
+            cands.push(["vocG32", F.vocoder.file]);
+          }
+          for (const k of ["vocG16", "vocG32"]) await release(k);
+          vocKey = "vocRef";
+          let label = `${F.vocoder.file} · CPU`;
+          for (const [key, file] of cands) {
+            setStatus(`Testing ${file} on WebGPU…`, "busy");
+            try {
+              await createSess(key, file, GPU);
+              const w = (await runSess(key, { mel: REF.mel })).out.waveform
+                .data;
+              const c = corr(w, REF.wav),
+                cl = clipped(w);
+              const ok =
+                w.length === REF.wav.length &&
+                c >= 0.97 &&
+                (REF.bad || cl < 0.005);
+              testLog.push(
+                `${file} on WebGPU: corr ${c.toFixed(3)}, ${(cl * 100).toFixed(1)}% clipped → ${ok ? "OK" : "rejected"}`,
+              );
+              if (ok) {
+                vocKey = key;
+                label = `${file} · WebGPU`;
+                break;
+              }
+              await release(key);
+            } catch (e) {
+              testLog.push(`${file} on WebGPU failed: ${e.message}`);
+              await release(key);
+            }
+          }
+          $("eV").textContent = label;
+          $("note").textContent =
+            `${threadNote} Self-test: ${testLog.join(" · ")}`;
+          if (S) S.render = null; // a different vocoder: next render is a full one
+          if (REF.bad)
+            setStatus(
+              "Warning: even the fp32 CPU reference is distorted, so the export itself is off (see Engine panel)",
+              "",
+            );
+        }
+        $("loadUrl").onclick = () => fromUrl("fs2_onnx/");
+        $("folder").onchange = (e) => {
+          if (e.target.files.length) fromFolder(e.target.files);
+        };
+        $("ep").onchange = async () => {
+          if (!REF) return;
+          try {
+            await loadVocoder();
+            if (!REF.bad) setStatus("Ready", "ok");
+            if (S) run();
+          } catch (e) {
+            setStatus("Error: " + e.message, "");
+          }
+        };
+
+        /* ================= partial re-rendering ================= */
+        const BUCKET = 64; // GPU sees only multiples of 64 frames, so compiled shaders get reused
+        const CTX = 32; // frames of real context on each side of a changed region (HiFi-GAN looks ~±8)
+        const KEEP = 16; // splice this far inside the window, away from its edges
+        const EPS = 0.05; // mel differences below this (normalised log-mel) count as unchanged
+
+        // Find the changed span [i0, i1) of the new mel. The prefix before i0 matches the old mel frame
+        // for frame; the suffix after i1 matches the old mel aligned from the end (timing edits shift it).
+        function planPartial(prev, mel, F, nb, eps) {
+          if (!prev) return null;
+          const same = (i, j) => {
+            for (let b = 0; b < nb; b++)
+              if (Math.abs(mel[i * nb + b] - prev.mel[j * nb + b]) > eps)
+                return false;
+            return true;
+          };
+          const maxPre = Math.min(F, prev.F);
+          let i0 = 0;
+          while (i0 < maxPre && same(i0, i0)) i0++;
+          let k = 0;
+          while (k < maxPre - i0 && same(F - 1 - k, prev.F - 1 - k)) k++;
+          const i1 = F - k;
+          if (i1 <= i0 && F === prev.F) return { unchanged: true };
+          return { i0, i1 };
+        }
+        // Extend [a0,b0) to a whole bucket using real neighbouring frames where possible, pad the rest with silence.
+        function bucketWindow(F, a0, b0, bucket) {
+          const L = b0 - a0,
+            Lb = Math.ceil(L / bucket) * bucket;
+          let extra = Lb - L;
+          const eb = Math.min(F - b0, extra);
+          b0 += eb;
+          extra -= eb;
+          const ea = Math.min(a0, extra);
+          a0 -= ea;
+          extra -= ea;
+          return { a0, b0, Lb, pad: extra };
+        }
+        // New audio = old prefix + re-rendered middle + old suffix (shifted if timing changed), crossfaded.
+        function splice(prevWav, prevF, win, a0, F, i0, i1, keep, hop, xf) {
+          const out = new Float32Array(F * hop),
+            shift = (prevF - F) * hop,
+            b0 = a0 + win.length / hop;
+          const r0 = a0 === 0 ? 0 : i0 - keep,
+            r1 = b0 === F ? F : i1 + keep;
+          out.set(prevWav.subarray(0, r0 * hop), 0);
+          out.set(win.subarray((r0 - a0) * hop, (r1 - a0) * hop), r0 * hop);
+          if (r1 < F)
+            out.set(
+              prevWav.subarray(r1 * hop + shift, F * hop + shift),
+              r1 * hop,
+            );
+          if (r0 > 0)
+            for (let s = r0 * hop - xf, n = 0; s < r0 * hop; s++, n++) {
+              const t = n / xf;
+              out[s] = prevWav[s] * (1 - t) + win[s - a0 * hop] * t;
+            }
+          if (r1 < F)
+            for (
+              let s = r1 * hop, n = 0;
+              s < Math.min(r1 * hop + xf, F * hop);
+              s++, n++
+            ) {
+              const t = n / xf;
+              out[s] = win[s - a0 * hop] * (1 - t) + prevWav[s + shift] * t;
+            }
+          return out;
+        }
+        async function vocode(mel, F, a0, b0) {
+          const w = bucketWindow(F, a0, b0, BUCKET),
+            L = w.b0 - w.a0;
+          const data = new Float32Array(w.Lb * NB);
+          data.set(mel.subarray(w.a0 * NB, w.b0 * NB));
+          for (let f = L; f < w.Lb; f++) data.set(S.silence, f * NB);
+          const r = await runSess(vocKey, {
+            mel: { type: "float32", data, dims: [1, w.Lb, NB] },
+          });
+          return {
+            wav: r.out.waveform.data.subarray(0, L * HOP),
+            a0: w.a0,
+            b0: w.b0,
+            Lb: w.Lb,
+            ms: r.ms,
+          };
+        }
+        async function renderAudio(mel, F) {
+          let plan =
+            $("partial").checked && HOP
+              ? planPartial(S.render, mel, F, NB, EPS)
+              : null;
+          if (plan?.unchanged)
+            return {
+              wav: S.render.wav,
+              info: "unchanged, nothing re-rendered",
+              ms: 0,
+            };
+          if (plan) {
+            const a0 = Math.max(0, plan.i0 - CTX),
+              b0 = Math.min(F, plan.i1 + CTX);
+            if (b0 - a0 <= 0.6 * F) {
+              const v = await vocode(mel, F, a0, b0);
+              const wav = splice(
+                S.render.wav,
+                S.render.F,
+                v.wav,
+                v.a0,
+                F,
+                plan.i0,
+                plan.i1,
+                KEEP,
+                HOP,
+                2 * HOP,
+              );
+              return {
+                wav,
+                info: `partial: ${v.b0 - v.a0} of ${F} frames (GPU length ${v.Lb})`,
+                ms: v.ms,
+              };
+            }
+          }
+          const v = HOP ? await vocode(mel, F, 0, F) : null;
+          if (v)
+            return {
+              wav: Float32Array.from(v.wav),
+              info: `full: ${F} frames (GPU length ${v.Lb})`,
+              ms: v.ms,
+            };
+          const r = await runSess(vocKey, {
+            mel: { type: "float32", data: mel, dims: [1, F, NB] },
+          });
+          return {
+            wav: r.out.waveform.data,
+            info: `full: ${F} frames`,
+            ms: r.ms,
+          };
+        }
+
+        /* ================= synthesis ================= */
+        let S = null,
+          audio = null,
+          runSeq = 0;
+        const val = (id) => +$(id).value;
+
+        async function synthesize() {
+          const t = $("text").value.trim();
+          if (!t || !M) return;
+          const items = g2p(t).filter((x) => x.tok in vocab);
+          if (!items.length) return;
+          const eos = M.eos_id,
+            appendEos = M.example ? M.example.ids.at(-1) === eos : true;
+          if (appendEos)
+            items.push({ tok: M.eos_token || "<eos>", word: -1, eos: true });
+          $("ph").innerHTML = items
+            .filter((x) => !x.eos)
+            .map((x) => (x.oov ? `<i>${x.tok}</i>` : x.tok))
+            .join(" ");
+          const T = items.length;
+          S = {
+            items,
+            ids: items.map((x) => (x.eos ? eos : vocab[x.tok])),
+            T,
+            durOv: new Float32Array(T).fill(NaN),
+            pOv: new Float32Array(T).fill(NaN),
+            eOv: new Float32Array(T).fill(NaN),
+            out: null,
+            scale: null,
+            render: null,
+            silence: null,
+          };
+          await run();
+          $("empty").hidden = true;
+          $("roll").hidden = false;
+          for (const b of ["play", "dl", "resetPitch", "resetTime"])
+            $(b).disabled = false;
+        }
+
+        const feeds = () =>
+          baseFeeds(S.ids, {
+            speed: val("speed"),
+            durOv: S.durOv,
+            pshift: val("pshift"),
+            prange: val("prange"),
+            pOv: S.pOv,
+            eshift: val("eshift"),
+            erange: val("erange"),
+            eOv: S.eOv,
+          });
+
+        let busy = false,
+          again = false;
+        async function run() {
+          if (busy) {
+            again = true;
+            return;
+          } // coalesce edits that arrive while a render is in flight
+          busy = true;
+          try {
+            do {
+              again = false;
+              setStatus("Synthesizing…", "busy");
+              const t0 = performance.now();
+              const a = await runSess(acKey, feeds());
+              const o = a.out;
+              S.out = {
+                dur: Array.from(o.durations.data, Number),
+                pitch: o.pitch.data,
+                energy: o.energy.data,
+                pDur: o.pred_durations.data,
+                pPitch: o.pred_pitch.data,
+                pEnergy: o.pred_energy.data,
+              };
+              S.starts = [];
+              let acc = 0;
+              for (const d of S.out.dur) {
+                S.starts.push(acc);
+                acc += d;
+              }
+              S.frames = acc;
+              if (!S.scale) {
+                // fix the vertical scales per sentence so edits don't make the view jump
+                const pr = [...S.out.pPitch],
+                  er = [...S.out.pEnergy];
+                S.scale = {
+                  pLo: Math.min(...pr) - 1.5,
+                  pHi: Math.max(...pr) + 1.5,
+                  eLo: Math.min(...er) - 1.5,
+                  eHi: Math.max(...er) + 1.5,
+                };
+              }
+              draw();
+              if (again) continue; // newer edit already waiting: skip vocoding this one
+              const mel = o.mel.data,
+                F = o.mel.dims[1];
+              if (!S.silence) {
+                S.silence = new Float32Array(NB).fill(Infinity);
+                for (let f = 0; f < F; f++)
+                  for (let b = 0; b < NB; b++)
+                    S.silence[b] = Math.min(S.silence[b], mel[f * NB + b]);
+              }
+              const r = await renderAudio(mel, F);
+              if (again) continue;
+              S.render = { mel, F, wav: r.wav };
+              audio = Float32Array.from(r.wav, (x) =>
+                Math.max(-1, Math.min(1, x)),
+              );
+              const secs = audio.length / M.sample_rate,
+                total = performance.now() - t0;
+              $("tA").textContent = a.ms.toFixed(0) + " ms";
+              $("tV").textContent = r.ms.toFixed(0) + " ms";
+              $("tL").textContent = secs.toFixed(2) + " s";
+              $("tR").textContent = (total / 1000 / secs).toFixed(3);
+              $("tM").textContent = r.info;
+              if (!REF.bad) setStatus("Ready", "ok");
+              if ($("auto").checked) play();
+            } while (again);
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          busy = false;
+        }
+        let runTimer = null;
+        const scheduleRun = () => {
+          clearTimeout(runTimer);
+          runTimer = setTimeout(run, 60);
+        };
+
+        /* ================= playback / download ================= */
+        let actx = null,
+          src = null,
+          playStart = 0;
+        function play() {
+          if (!audio) return;
+          actx = actx || new AudioContext({ sampleRate: M.sample_rate });
+          actx.resume();
+          try {
+            src?.stop();
+          } catch {}
+          const b = actx.createBuffer(1, audio.length, M.sample_rate);
+          b.copyToChannel(audio, 0);
+          src = actx.createBufferSource();
+          src.buffer = b;
+          src.connect(actx.destination);
+          playStart = actx.currentTime + 0.03;
+          src.start(playStart);
+          const dur = audio.length / M.sample_rate;
+          const tick = () => {
+            const t = actx.currentTime - playStart;
+            draw(t >= 0 && t <= dur ? t / dur : null);
+            if (t <= dur) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+        $("play").onclick = play;
+        $("go").onclick = synthesize;
+        $("text").addEventListener("keydown", (e) => {
+          // Enter speaks, Shift+Enter adds a line break
+          if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+          e.preventDefault();
+          if (!$("go").disabled) synthesize();
+        });
+        $("dl").onclick = () => {
+          if (!audio) return;
+          const n = audio.length,
+            sr = M.sample_rate,
+            b = new DataView(new ArrayBuffer(44 + n * 2));
+          const w = (o, s) =>
+            [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+          w(0, "RIFF");
+          b.setUint32(4, 36 + n * 2, true);
+          w(8, "WAVE");
+          w(12, "fmt ");
+          b.setUint32(16, 16, true);
+          b.setUint16(20, 1, true);
+          b.setUint16(22, 1, true);
+          b.setUint32(24, sr, true);
+          b.setUint32(28, sr * 2, true);
+          b.setUint16(32, 2, true);
+          b.setUint16(34, 16, true);
+          w(36, "data");
+          b.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++)
+            b.setInt16(44 + i * 2, audio[i] * 32767, true);
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+          a.download = "fastspeech2-edited.wav";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        };
+
+        /* ================= piano roll ================= */
+        const cv = $("roll"),
+          H = 320,
+          PITCH = [12, 200],
+          ENER = [214, 268],
+          STRIP = [278, 314];
+        let ppf = 8,
+          hoverT = -1,
+          drag = null,
+          lastHead = null;
+        const pY = (v) =>
+          PITCH[1] -
+          ((v - S.scale.pLo) / (S.scale.pHi - S.scale.pLo)) *
+            (PITCH[1] - PITCH[0]);
+        const yP = (y) =>
+          S.scale.pLo +
+          ((PITCH[1] - y) / (PITCH[1] - PITCH[0])) *
+            (S.scale.pHi - S.scale.pLo);
+        const eY = (v) =>
+          ENER[1] -
+          ((Math.min(Math.max(v, S.scale.eLo), S.scale.eHi) - S.scale.eLo) /
+            (S.scale.eHi - S.scale.eLo)) *
+            (ENER[1] - ENER[0]);
+        const colors = () => ({
+          ink: getComputedStyle($("text")).color,
+          mute: getComputedStyle($("note")).color,
+          line: getComputedStyle($("text")).borderTopColor,
+          teal: getComputedStyle(document.querySelector(".sw[style*=teal]"))
+            .backgroundColor,
+          red: "#e8251a",
+        });
+        function draw(head = lastHead) {
+          if (!S?.out) return;
+          lastHead = head;
+          const W = Math.max(S.frames * ppf, cv.parentElement.clientWidth),
+            dpr = devicePixelRatio || 1;
+          if (
+            cv.width !== Math.round(W * dpr) ||
+            cv.height !== Math.round(H * dpr)
+          ) {
+            cv.width = Math.round(W * dpr);
+            cv.height = Math.round(H * dpr);
+            cv.style.width = W + "px";
+            cv.style.height = H + "px";
+          }
+          const g = cv.getContext("2d"),
+            c = colors();
+          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          g.clearRect(0, 0, W, H);
+          const sx = cv.parentElement.scrollLeft;
+          // zero line of the pitch scale
+          g.strokeStyle = c.line;
+          g.setLineDash([4, 4]);
+          g.beginPath();
+          g.moveTo(0, pY(0) + 0.5);
+          g.lineTo(W, pY(0) + 0.5);
+          g.stroke();
+          g.setLineDash([]);
+          g.font = "11px Inter, sans-serif";
+          g.fillStyle = c.mute;
+          g.textAlign = "left";
+          g.fillText("pitch", 4 + sx, PITCH[0] + 10);
+          g.fillText("energy", 4 + sx, ENER[0] + 10);
+          for (let t = 0; t < S.T; t++) {
+            const x0 = S.starts[t] * ppf,
+              x1 = x0 + S.out.dur[t] * ppf,
+              wdt = x1 - x0,
+              it = S.items[t];
+            if (t % 2) {
+              g.fillStyle = c.line;
+              g.globalAlpha = 0.25;
+              g.fillRect(x0, 0, wdt, H);
+              g.globalAlpha = 1;
+            }
+            if (t === hoverT) {
+              g.fillStyle = c.red;
+              g.globalAlpha = 0.08;
+              g.fillRect(x0, 0, wdt, H);
+              g.globalAlpha = 1;
+            }
+            // predicted pitch (thin) and used pitch (note bar)
+            g.strokeStyle = c.mute;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(x0 + 1, pY(S.out.pPitch[t]));
+            g.lineTo(x1 - 1, pY(S.out.pPitch[t]));
+            g.stroke();
+            const own = !isNaN(S.pOv[t]);
+            g.fillStyle = c.red;
+            g.globalAlpha = own ? 1 : 0.55;
+            g.fillRect(x0 + 1, pY(S.out.pitch[t]) - 4, Math.max(1, wdt - 2), 8);
+            g.globalAlpha = 1;
+            // energy bar
+            g.fillStyle = c.teal;
+            g.globalAlpha = isNaN(S.eOv[t]) ? 0.45 : 0.9;
+            const ey = eY(S.out.energy[t]);
+            g.fillRect(x0 + 1, ey, Math.max(1, wdt - 2), ENER[1] - ey);
+            g.globalAlpha = 1;
+            // strip
+            g.strokeStyle = c.line;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(x1 + 0.5, STRIP[0]);
+            g.lineTo(x1 + 0.5, STRIP[1]);
+            g.stroke();
+            if (!isNaN(S.durOv[t])) {
+              g.fillStyle = c.red;
+              g.fillRect(x0, STRIP[1] - 3, wdt, 3);
+            }
+            const lab = it.eos ? "⏹" : it.tok;
+            g.font = '12px "JetBrains Mono", monospace';
+            g.textAlign = "center";
+            if (g.measureText(lab).width + 4 <= wdt) {
+              g.fillStyle = it.oov ? c.red : c.ink;
+              g.fillText(lab, (x0 + x1) / 2, STRIP[0] + 23);
+            }
+          }
+          g.strokeStyle = c.line;
+          g.beginPath();
+          g.moveTo(0, ENER[0] - 6.5);
+          g.lineTo(W, ENER[0] - 6.5);
+          g.moveTo(0, STRIP[0] - 4.5);
+          g.lineTo(W, STRIP[0] - 4.5);
+          g.stroke();
+          if (hoverT >= 0 && !drag) {
+            const t = hoverT,
+              it = S.items[t],
+              ms = S.out.dur[t] * (M.frame_ms || 11.6);
+            const tip = `${it.text ? it.text + " · " : ""}${it.eos ? "end" : it.tok} · ${S.out.dur[t]} fr (${ms.toFixed(0)} ms) · pitch ${S.out.pitch[t].toFixed(2)} · energy ${S.out.energy[t].toFixed(2)}`;
+            g.font = "12px Inter, sans-serif";
+            const tw = g.measureText(tip).width + 14,
+              tx = Math.min(
+                Math.max(S.starts[t] * ppf, sx + 4),
+                sx + cv.parentElement.clientWidth - tw - 4,
+              );
+            g.fillStyle = c.ink;
+            g.globalAlpha = 0.9;
+            g.fillRect(tx, PITCH[1] - 24, tw, 22);
+            g.globalAlpha = 1;
+            g.fillStyle = getComputedStyle(
+              document.querySelector(".card"),
+            ).backgroundColor;
+            g.textAlign = "left";
+            g.fillText(tip, tx + 7, PITCH[1] - 9);
+          }
+          if (head != null) {
+            const x = head * S.frames * ppf;
+            g.strokeStyle = c.ink;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(x, 0);
+            g.lineTo(x, H);
+            g.stroke();
+            g.lineWidth = 1;
+          }
+        }
+        $("scroller").addEventListener("scroll", () => draw());
+        const ro = new ResizeObserver(() => draw());
+        ro.observe($("scroller"));
+        $("zoom").oninput = (e) => {
+          ppf = +e.target.value;
+          draw();
+        };
+
+        const pos = (e) => {
+          const r = cv.getBoundingClientRect();
+          return { x: e.clientX - r.left, y: e.clientY - r.top };
+        };
+        const tokenAtX = (x) => {
+          const f = x / ppf;
+          let t = 0;
+          while (t < S.T - 1 && S.starts[t + 1] <= f) t++;
+          return t;
+        };
+        const nearEdge = (x) => {
+          for (let t = 0; t < S.T; t++)
+            if (Math.abs((S.starts[t] + S.out.dur[t]) * ppf - x) <= 5) return t;
+          return -1;
+        };
+        const group = (t, shift) =>
+          shift && S.items[t].word >= 0
+            ? S.items
+                .map((it, i) => (it.word === S.items[t].word ? i : -1))
+                .filter((i) => i >= 0)
+            : [t];
+
+        cv.addEventListener("pointermove", (e) => {
+          if (!S?.out) return;
+          const p = pos(e);
+          if (!drag) {
+            const edge = p.y >= STRIP[0] - 4 ? nearEdge(p.x) : -1;
+            cv.style.cursor = edge >= 0 ? "col-resize" : "ns-resize";
+            const t = tokenAtX(p.x);
+            if (t !== hoverT) {
+              hoverT = t;
+              draw();
+            }
+            return;
+          }
+          if (drag.kind === "time") {
+            drag.nd = Math.max(1, Math.round(drag.d0 + (p.x - drag.x0) / ppf));
+            S.out.dur[drag.t] = drag.nd;
+            S.starts = [];
+            let acc = 0;
+            for (const d of S.out.dur) {
+              S.starts.push(acc);
+              acc += d;
+            }
+            S.frames = acc;
+            draw();
+            setStatus(
+              `${drag.nd} frames (${(drag.nd * (M.frame_ms || 11.6)).toFixed(0)} ms)`,
+              "busy",
+            );
+          } else if (drag.kind === "pitch") {
+            const dv = yP(p.y) - yP(drag.y0);
+            for (const t of drag.toks) {
+              S.pOv[t] = drag.v0[t] + dv;
+              S.out.pitch[t] = S.pOv[t];
+            }
+            draw();
+          } else if (drag.kind === "energy") {
+            const dv =
+              ((drag.y0 - p.y) / (ENER[1] - ENER[0])) *
+              (S.scale.eHi - S.scale.eLo);
+            for (const t of drag.toks) {
+              S.eOv[t] = drag.v0[t] + dv;
+              S.out.energy[t] = S.eOv[t];
+            }
+            draw();
+          }
+        });
+        cv.addEventListener("pointerdown", (e) => {
+          if (!S?.out) return;
+          cv.setPointerCapture(e.pointerId);
+          const p = pos(e),
+            t = tokenAtX(p.x),
+            toks = group(t, e.shiftKey);
+          const edge = p.y >= STRIP[0] - 4 ? nearEdge(p.x) : -1;
+          if (edge >= 0)
+            drag = {
+              kind: "time",
+              t: edge,
+              x0: p.x,
+              d0: S.out.dur[edge],
+              nd: S.out.dur[edge],
+            };
+          else if (p.y < ENER[0] - 6)
+            drag = {
+              kind: "pitch",
+              toks,
+              y0: p.y,
+              v0: Float32Array.from(S.out.pitch),
+            };
+          else if (p.y < STRIP[0] - 4)
+            drag = {
+              kind: "energy",
+              toks,
+              y0: p.y,
+              v0: Float32Array.from(S.out.energy),
+            };
+        });
+        const endDrag = () => {
+          if (!drag) return;
+          const d = drag;
+          drag = null;
+          if (d.kind === "time") {
+            if (d.nd === d.d0) {
+              setStatus("Ready", "ok");
+              return;
+            }
+            S.durOv[d.t] = d.nd;
+          }
+          scheduleRun();
+        };
+        cv.addEventListener("pointerup", endDrag);
+        cv.addEventListener("pointercancel", endDrag);
+        cv.addEventListener("pointerleave", () => {
+          if (!drag && hoverT !== -1) {
+            hoverT = -1;
+            draw();
+          }
+        });
+        cv.addEventListener("dblclick", (e) => {
+          if (!S?.out) return;
+          const t = tokenAtX(pos(e).x);
+          S.pOv[t] = NaN;
+          S.eOv[t] = NaN;
+          S.durOv[t] = NaN;
+          scheduleRun();
+        });
+
+        const fmt = {
+          speed: (v) => (+v).toFixed(2) + "×",
+          pshift: (v) => (+v).toFixed(2),
+          eshift: (v) => (+v).toFixed(2),
+          prange: (v) => Math.round(v * 100) + "%",
+          erange: (v) => Math.round(v * 100) + "%",
+        };
+        for (const id of Object.keys(fmt)) {
+          $(id).oninput = (e) => {
+            $(id + "V").textContent = fmt[id](e.target.value);
+          };
+          $(id).onchange = () => {
+            if (S) scheduleRun();
+          };
+        }
+        $("resetPitch").onclick = () => {
+          if (!S) return;
+          S.pOv.fill(NaN);
+          S.eOv.fill(NaN);
+          for (const [id, v] of [
+            ["pshift", 0],
+            ["prange", 1],
+            ["eshift", 0],
+            ["erange", 1],
+          ]) {
+            $(id).value = v;
+            $(id + "V").textContent = fmt[id](v);
+          }
+          scheduleRun();
+        };
+        $("resetTime").onclick = () => {
+          if (!S) return;
+          S.durOv.fill(NaN);
+          $("speed").value = 1;
+          $("speedV").textContent = "1.00×";
+          scheduleRun();
+        };
+
+        if (location.protocol.startsWith("http"))
+          fetch("fs2_onnx/manifest.json", { method: "HEAD" })
+            .then((r) => {
+              if (r.ok) fromUrl("fs2_onnx/");
+            })
+            .catch(() => {});
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1496 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kokoro prosody editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE: precise studio tool; IDEA: a vocal tuning editor (pitch lane over a piano-roll timeline);
+   PICTURE: the editable pitch/energy timeline; COLOUR: steel ground, ink, alarm-red accent, teal energy;
+   TYPE: Inter Tight titles, Inter body, JetBrains Mono for phonemes; LAYOUT: controls row, big editor, side facts. */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#e9edf0, #14171a);
+        --panel: light-dark(#fff, #1d2125);
+        --ink: light-dark(#111417, #eef1f3);
+        --mute: light-dark(#5b6670, #9aa5ae);
+        --line: light-dark(#cfd6dc, #2d3338);
+        --red: #e8251a;
+        --teal: light-dark(#0f8b8d, #3cc6c8);
+        --lane: light-dark(#f4f6f8, #171a1d);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 Inter,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2 {
+        font-family: "Inter Tight", Inter, sans-serif;
+        line-height: 1.05;
+        margin: 0;
+        text-wrap: balance;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: clamp(20px, 3.5vw, 44px) max(4vw, 16px);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <style>
+        header {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px 24px;
+          align-items: end;
+          justify-content: space-between;
+          margin-bottom: 18px;
+        }
+        header h1 {
+          font-size: clamp(28px, 4.2vw, 44px);
+        }
+        header p {
+          margin: 6px 0 0;
+          color: var(--mute);
+          max-width: 68ch;
+        }
+        .status {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        .dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background: var(--line);
+          flex: none;
+        }
+        .dot.ok {
+          background: #2fae5b;
+        }
+        .dot.busy {
+          background: var(--red);
+          animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+          50% {
+            opacity: 0.3;
+          }
+        }
+      </style>
+      <header>
+        <div>
+          <h1>Kokoro prosody editor</h1>
+          <p>
+            Kokoro-82M running locally in your browser, with its timing, pitch
+            and energy opened up. Drag phoneme edges to change timing, drag or
+            draw on the pitch line to retune, drag the energy lane to push or
+            soften.
+          </p>
+        </div>
+        <div class="status">
+          <span class="dot" id="dot"></span
+          ><span id="status">Load the exported model folder to start</span>
+        </div>
+      </header>
+
+      <style>
+        .card {
+          background: var(--panel);
+          border: 1px solid var(--line);
+          border-radius: 14px;
+        }
+        .top {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 14px;
+          padding: 16px 18px;
+        }
+        @media (max-width: 760px) {
+          .top {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        textarea {
+          width: 100%;
+          min-height: 84px;
+          resize: vertical;
+          font:
+            16px/1.5 Inter,
+            sans-serif;
+          color: var(--ink);
+          background: transparent;
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          padding: 10px 12px;
+        }
+        textarea:focus,
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible {
+          outline: 2px solid var(--red);
+          outline-offset: 2px;
+        }
+        .row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+        }
+        .col {
+          display: grid;
+          gap: 10px;
+          align-content: start;
+        }
+        button,
+        .file,
+        select {
+          font:
+            500 15px Inter,
+            sans-serif;
+          min-height: 44px;
+          padding: 0 16px;
+          border-radius: 10px;
+          border: 1px solid var(--line);
+          background: transparent;
+          color: var(--ink);
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+        select {
+          padding: 0 10px;
+        }
+        button.primary {
+          background: var(--red);
+          border-color: var(--red);
+          color: #fff;
+        }
+        button:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+        }
+        .file input {
+          display: none;
+        }
+        .seg {
+          display: inline-flex;
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          overflow: hidden;
+        }
+        .seg button {
+          border: 0;
+          border-radius: 0;
+          min-height: 40px;
+        }
+        .seg button[aria-pressed="true"] {
+          background: var(--ink);
+          color: var(--panel);
+        }
+        label.sl {
+          display: grid;
+          grid-template-columns: 7.5em minmax(0, 1fr) 4.2em;
+          align-items: center;
+          gap: 10px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        label.sl output {
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          color: var(--ink);
+        }
+        input[type="range"] {
+          accent-color: var(--red);
+          width: 100%;
+        }
+      </style>
+      <section class="card">
+        <div class="top">
+          <div class="col">
+            <textarea id="text" spellcheck="false">
+Wait, you really built this yourself? That's amazing!</textarea
+            >
+            <div class="row">
+              <select id="voice" aria-label="Voice" disabled>
+                <option>Voice</option>
+              </select>
+              <button class="primary" id="go" disabled>Synthesize</button>
+              <button id="play" disabled>Play</button>
+              <button id="dl" disabled>Download WAV</button>
+              <label
+                class="row"
+                style="gap: 6px; font-size: 14px; color: var(--mute)"
+                ><input type="checkbox" id="auto" checked /> Play after each
+                edit</label
+              >
+              <span style="font-size: 13px; color: var(--mute)"
+                >Enter to synthesize · Shift+Enter for a new line</span
+              >
+            </div>
+          </div>
+          <div class="col" style="min-width: min(340px, 100%)">
+            <label class="sl"
+              >Speed
+              <input
+                type="range"
+                id="speed"
+                min="0.5"
+                max="2"
+                step="0.05"
+                value="1"
+              /><output id="speedV">1.00×</output></label
+            >
+            <label class="sl"
+              >Pitch shift
+              <input
+                type="range"
+                id="shift"
+                min="-12"
+                max="12"
+                step="0.5"
+                value="0"
+              /><output id="shiftV">0 st</output></label
+            >
+            <label class="sl"
+              >Pitch range
+              <input
+                type="range"
+                id="range"
+                min="0"
+                max="2.5"
+                step="0.05"
+                value="1"
+              /><output id="rangeV">100%</output></label
+            >
+            <label class="sl"
+              >Energy
+              <input
+                type="range"
+                id="egain"
+                min="-2"
+                max="2"
+                step="0.05"
+                value="0"
+              /><output id="egainV">0.00</output></label
+            >
+          </div>
+        </div>
+      </section>
+
+      <style>
+        .editor {
+          margin-top: 14px;
+          overflow: hidden;
+        }
+        .bar {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+          justify-content: space-between;
+          padding: 12px 16px;
+          border-bottom: 1px solid var(--line);
+        }
+        .bar .hint {
+          font-size: 13px;
+          color: var(--mute);
+        }
+        .scroller {
+          overflow-x: auto;
+          position: relative;
+          background: var(--lane);
+        }
+        #roll {
+          display: block;
+          touch-action: none;
+          cursor: crosshair;
+        }
+        .empty {
+          padding: 60px 20px;
+          text-align: center;
+          color: var(--mute);
+        }
+        .legend {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 14px;
+          font-size: 13px;
+          color: var(--mute);
+          padding: 10px 16px;
+          border-top: 1px solid var(--line);
+        }
+        .sw {
+          display: inline-block;
+          width: 18px;
+          height: 3px;
+          border-radius: 2px;
+          vertical-align: middle;
+          margin-right: 6px;
+        }
+      </style>
+      <section class="card editor">
+        <div class="bar">
+          <div class="row">
+            <span class="seg" role="group" aria-label="Pitch tool">
+              <button id="mShift" aria-pressed="true">Shift phoneme</button>
+              <button id="mDraw" aria-pressed="false">Draw curve</button>
+            </span>
+            <label
+              class="row"
+              style="gap: 8px; font-size: 14px; color: var(--mute)"
+              >Zoom
+              <input
+                type="range"
+                id="zoom"
+                min="2"
+                max="16"
+                step="1"
+                value="6"
+                style="width: 110px"
+            /></label>
+          </div>
+          <div class="row">
+            <button id="resetPitch" disabled>Reset pitch</button>
+            <button id="resetTime" disabled>Reset timing</button>
+            <button id="resetAll" disabled>Reset all</button>
+          </div>
+        </div>
+        <div class="scroller" id="scroller">
+          <div class="empty" id="empty">
+            Synthesize a sentence to edit its pitch, timing and energy here.
+          </div>
+          <canvas id="roll" hidden></canvas>
+        </div>
+        <div class="legend">
+          <span
+            ><i class="sw" style="background: var(--red)"></i>Pitch used</span
+          >
+          <span
+            ><i class="sw" style="background: var(--mute)"></i>Model's
+            prediction</span
+          >
+          <span><i class="sw" style="background: var(--teal)"></i>Energy</span>
+          <span
+            >Drag a boundary in the phoneme strip to change timing · Shift-drag
+            in the pitch lane moves a whole word</span
+          >
+        </div>
+      </section>
+
+      <style>
+        .grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+          gap: 14px;
+          margin-top: 14px;
+        }
+        @media (max-width: 820px) {
+          .grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .pad {
+          padding: 16px 18px;
+        }
+        .pad h2 {
+          font-size: 17px;
+          margin-bottom: 10px;
+        }
+        dl {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          gap: 6px 14px;
+          margin: 0;
+          font-size: 14px;
+        }
+        dt {
+          color: var(--mute);
+        }
+        dd {
+          margin: 0;
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          overflow-wrap: anywhere;
+        }
+        .small {
+          font-size: 13px;
+          color: var(--mute);
+          margin: 10px 0 0;
+        }
+        code,
+        .ipa {
+          font-family: "JetBrains Mono", monospace;
+          font-size: 13px;
+          overflow-wrap: anywhere;
+        }
+        .ipa {
+          color: var(--mute);
+          line-height: 1.8;
+        }
+      </style>
+      <div class="grid">
+        <div class="card pad">
+          <h2>Model files</h2>
+          <div class="row">
+            <button id="loadUrl">Load from ./kokoro_onnx/</button>
+            <label class="file"
+              >Choose export folder…<input
+                type="file"
+                id="folder"
+                webkitdirectory
+                multiple
+            /></label>
+          </div>
+          <div class="row" style="margin-top: 10px">
+            <label
+              class="row"
+              style="gap: 8px; font-size: 14px; color: var(--mute)"
+              >Decoder runs on
+              <select id="ep">
+                <option value="auto">Auto (GPU if available)</option>
+                <option value="webgpu">WebGPU</option>
+                <option value="webgpu16">WebGPU, fp16 (experimental)</option>
+                <option value="wasm">CPU (WASM)</option>
+              </select>
+            </label>
+          </div>
+          <p class="small">
+            Produce the folder with
+            <code>python export_kokoro.py --int8 --fp16</code>, put it next to
+            this page, and open the page through <code>python serve.py</code>.
+            The folder picker also works when the page is opened as a plain
+            file.
+          </p>
+          <p class="small">Phonemes for this sentence:</p>
+          <div class="ipa" id="ipa">—</div>
+        </div>
+        <div class="card pad">
+          <h2>Engine</h2>
+          <dl>
+            <dt>Prosody model</dt>
+            <dd id="eP">—</dd>
+            <dt>Decoder</dt>
+            <dd id="eD">—</dd>
+            <dt>Prosody time</dt>
+            <dd id="tP">—</dd>
+            <dt>Decoder time</dt>
+            <dd id="tD">—</dd>
+            <dt>Audio length</dt>
+            <dd id="tA">—</dd>
+            <dt>Real-time factor</dt>
+            <dd id="tR">—</dd>
+          </dl>
+          <p class="small" id="threads"></p>
+        </div>
+      </div>
+    </div>
+
+    <script
+      src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script type="module">
+      {
+        const $ = (id) => document.getElementById(id);
+        const setStatus = (m, s) => {
+          $("status").textContent = m;
+          $("dot").className = "dot " + (s || "");
+        };
+        ort.env.wasm.wasmPaths =
+          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        ort.env.wasm.numThreads = self.crossOriginIsolated
+          ? Math.min(8, navigator.hardwareConcurrency || 2)
+          : 1;
+        try {
+          ort.env.webgpu.powerPreference = "high-performance";
+        } catch {}
+        $("threads").textContent = self.crossOriginIsolated
+          ? `CPU work uses ${ort.env.wasm.numThreads} threads.`
+          : "CPU work is limited to 1 thread; serve the page with serve.py to allow more.";
+
+        /* ================= model files ================= */
+        let M = null,
+          vocab = null,
+          prosodySess = null,
+          decoderSess = null,
+          getFile = null,
+          voiceCache = {};
+        const hasWebGPU = async () => {
+          try {
+            return !!(navigator.gpu && (await navigator.gpu.requestAdapter()));
+          } catch {
+            return false;
+          }
+        };
+
+        async function fromUrl(base) {
+          getFile = async (name) => {
+            const r = await fetch(base + name);
+            if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+            return r.arrayBuffer();
+          };
+          await loadAll();
+        }
+        async function fromFolder(files) {
+          const map = {};
+          for (const f of files) {
+            const parts = f.webkitRelativePath.split("/");
+            map[parts.slice(1).join("/")] = f;
+          }
+          getFile = async (name) => {
+            const f = map[name];
+            if (!f) throw new Error(`${name} not in the chosen folder`);
+            return f.arrayBuffer();
+          };
+          await loadAll();
+        }
+        const text = (buf) => new TextDecoder().decode(buf);
+        async function loadAll() {
+          try {
+            setStatus("Reading manifest…", "busy");
+            M = JSON.parse(text(await getFile("manifest.json")));
+            vocab = JSON.parse(
+              text(await getFile(M.vocab_file || "vocab.json")),
+            );
+            const v = M.variants || {};
+            const pFile = v.prosody_int8?.file || M.models.prosody.file;
+            setStatus(`Loading ${pFile}…`, "busy");
+            prosodySess = await ort.InferenceSession.create(
+              new Uint8Array(await getFile(pFile)),
+              { executionProviders: ["wasm"], graphOptimizationLevel: "all" },
+            );
+            $("eP").textContent = `${pFile} · CPU`;
+            await loadDecoder();
+            const sel = $("voice");
+            sel.innerHTML = "";
+            for (const vc of M.voices.filter((x) => "ab".includes(x.lang))) {
+              const o = document.createElement("option");
+              o.value = vc.name;
+              o.textContent = `${vc.name} · ${vc.lang === "a" ? "American" : "British"} ${vc.gender === "f" ? "female" : "male"}`;
+              sel.append(o);
+            }
+            if ([...sel.options].some((o) => o.value === "af_heart"))
+              sel.value = "af_heart";
+            try {
+              const s = localStorage.getItem("kp-voice");
+              if (s && [...sel.options].some((o) => o.value === s))
+                sel.value = s;
+            } catch {}
+            sel.disabled = false;
+            $("go").disabled = false;
+            setStatus("Loading phonemizer…", "busy");
+            await getPhonemizer();
+            setStatus("Ready", "ok");
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+        }
+        async function loadDecoder() {
+          let want = $("ep").value;
+          const try16 = want === "webgpu16"; // fp16 only when asked: it can pass on CPU yet distort on some GPUs
+          if (want === "auto" || want === "webgpu16") want = "webgpu";
+          if (want === "webgpu" && !(await hasWebGPU())) want = "wasm";
+          const fp16 = M.variants?.decoder_fp16?.file,
+            fp32 = M.models.decoder.file;
+          const file = want === "webgpu" && try16 && fp16 ? fp16 : fp32;
+          setStatus(
+            `Loading ${file} (${want === "webgpu" ? "WebGPU" : "CPU"})…`,
+            "busy",
+          );
+          const bytes = new Uint8Array(await getFile(file));
+          try {
+            await decoderSess?.release();
+          } catch {}
+          try {
+            decoderSess = await ort.InferenceSession.create(
+              bytes,
+              want === "webgpu"
+                ? {
+                    executionProviders: ["webgpu", "wasm"],
+                    graphOptimizationLevel: "all",
+                    preferredOutputLocation: "cpu",
+                  }
+                : {
+                    executionProviders: ["wasm"],
+                    graphOptimizationLevel: "all",
+                  },
+            );
+          } catch (e) {
+            if (want !== "webgpu") throw e;
+            console.warn("WebGPU failed, using CPU", e);
+            want = "wasm";
+            decoderSess = await ort.InferenceSession.create(
+              new Uint8Array(await getFile(fp32)),
+              { executionProviders: ["wasm"], graphOptimizationLevel: "all" },
+            );
+          }
+          $("eD").textContent =
+            `${want === "webgpu" ? file : fp32} · ${want === "webgpu" ? "WebGPU" : "CPU"}`;
+        }
+        $("loadUrl").onclick = () => fromUrl("kokoro_onnx/");
+        $("folder").onchange = (e) => {
+          if (e.target.files.length) fromFolder(e.target.files);
+        };
+        $("ep").onchange = async () => {
+          if (!M) return;
+          try {
+            await loadDecoder();
+            setStatus("Ready", "ok");
+            if (S) render();
+          } catch (e) {
+            setStatus("Error: " + e.message, "");
+          }
+        };
+        $("voice").onchange = () => {
+          try {
+            localStorage.setItem("kp-voice", $("voice").value);
+          } catch {}
+        };
+
+        async function voiceRow(name, nPhon) {
+          if (!voiceCache[name])
+            voiceCache[name] = new Float32Array(
+              await getFile(`voices/${name}.bin`),
+            );
+          const all = voiceCache[name],
+            rows = all.length / 256;
+          const r = Math.min(Math.max(nPhon - 1, 0), rows - 1);
+          return all.slice(r * 256, r * 256 + 256);
+        }
+
+        /* ================= phonemizer (eSpeak NG + Kokoro's post-processing) ================= */
+        let phonemizeFn = null;
+        async function getPhonemizer() {
+          if (phonemizeFn) return phonemizeFn;
+          for (const u of [
+            "https://cdn.jsdelivr.net/npm/phonemizer@1.2.1/+esm",
+            "https://cdn.jsdelivr.net/npm/phonemizer@1/+esm",
+          ]) {
+            try {
+              phonemizeFn = (await import(u)).phonemize;
+              if (phonemizeFn) return phonemizeFn;
+            } catch (e) {
+              console.warn(u, e);
+            }
+          }
+          throw new Error("could not load the phonemizer");
+        }
+        const PUNCT = ';:,.!?¡¿—…"«»“”(){}[]';
+        const PUNCT_RE = new RegExp(
+          `(\\s*[${PUNCT.replace(/[\]\[\\^-]/g, "\\$&")}]+\\s*)+`,
+          "g",
+        );
+        function normalize(t) {
+          return t
+            .replace(/[‘’]/g, "'")
+            .replace(/«/g, "“")
+            .replace(/»/g, "”")
+            .replace(/\bD[Rr]\.(?= [A-Z])/g, "Doctor")
+            .replace(/\b(?:Mr\.|MR\.(?= [A-Z]))/g, "Mister")
+            .replace(/\b(?:Ms\.|MS\.(?= [A-Z]))/g, "Miss")
+            .replace(/\b(?:Mrs\.|MRS\.(?= [A-Z]))/g, "Mrs")
+            .replace(/\betc\.(?! [A-Z])/gi, "etcetera")
+            .replace(
+              /\$(\d+)(?:\.(\d\d))?\b/g,
+              (_, d, c) =>
+                `${d} dollar${d === "1" ? "" : "s"}${c && +c ? ` and ${+c} cent${+c === 1 ? "" : "s"}` : ""}`,
+            )
+            .replace(/£(\d+)/g, (_, d) => `${d} pound${d === "1" ? "" : "s"}`)
+            .replace(/(\d)\s*-\s*(\d)/g, "$1 to $2")
+            .replace(/[^\S\n]+/g, " ")
+            .replace(/\n+/g, " ")
+            .trim();
+        }
+        async function phonemize(t, lang) {
+          const ph = await getPhonemizer();
+          t = normalize(t);
+          const parts = [];
+          let last = 0;
+          for (const m of t.matchAll(PUNCT_RE)) {
+            if (m.index > last) parts.push([false, t.slice(last, m.index)]);
+            parts.push([true, m[0]]);
+            last = m.index + m[0].length;
+          }
+          if (last < t.length) parts.push([false, t.slice(last)]);
+          const voice = lang === "a" ? "en-us" : "en";
+          let ps = (
+            await Promise.all(
+              parts.map(async ([isP, s]) =>
+                isP ? s : (await ph(s, voice)).join(" "),
+              ),
+            )
+          ).join("");
+          ps = ps
+            .replace(/kəkˈoːɹoʊ/g, "kˈoʊkəɹoʊ")
+            .replace(/kəkˈɔːɹəʊ/g, "kˈəʊkəɹəʊ")
+            .replace(/ʲ/g, "j")
+            .replace(/r/g, "ɹ")
+            .replace(/x/g, "k")
+            .replace(/ɬ/g, "l")
+            .replace(/(?<=[a-zɹː])(?=hˈʌndɹɪd)/g, " ")
+            .replace(/ z(?=[;:,.!?¡¿—…"«»“” ]|$)/g, "z");
+          if (lang === "a") ps = ps.replace(/(?<=nˈaɪn)ti(?!ː)/g, "di");
+          return ps.trim();
+        }
+
+        /* ================= state ================= */
+        // S: one synthesized sentence and all edits on it
+        let S = null,
+          audio = null;
+        const I64 = (a) =>
+          new ort.Tensor(
+            "int64",
+            BigInt64Array.from(a, (x) => BigInt(Math.round(x))),
+            [1, a.length],
+          );
+        const F32 = (a, dims) =>
+          new ort.Tensor(
+            "float32",
+            a instanceof Float32Array ? a : Float32Array.from(a),
+            dims,
+          );
+        const VOICED = 10; // Hz; Kokoro's sine source treats lower values as unvoiced
+
+        async function synthesize() {
+          const t = $("text").value.trim();
+          if (!t || !M) return;
+          $("go").disabled = true;
+          try {
+            const name = $("voice").value,
+              lang = name[0];
+            setStatus("Phonemizing…", "busy");
+            const ps = await phonemize(t, lang);
+            let toks = [...ps].filter((c) => c in vocab);
+            const max = (M.context_length || 512) - 2;
+            if (toks.length > max) {
+              toks = toks.slice(0, max);
+              setStatus(
+                `Text too long; editing the first ${max} phonemes`,
+                "busy",
+              );
+            }
+            $("ipa").textContent = ps;
+            const chars = ["", ...toks, ""];
+            const ids = [
+              M.pad_id ?? 0,
+              ...toks.map((c) => vocab[c]),
+              M.pad_id ?? 0,
+            ];
+            const style = await voiceRow(name, toks.length);
+            // word index per token (for shift-drag)
+            let w = 0;
+            const word = chars.map((c) => {
+              if (c === " " || PUNCT.includes(c) || c === "") {
+                w++;
+                return -1;
+              }
+              return w;
+            });
+            S = {
+              ids,
+              chars,
+              word,
+              style,
+              T: ids.length,
+              durOv: new Float32Array(ids.length).fill(NaN),
+              semi: new Float32Array(ids.length),
+              eoff: new Float32Array(ids.length),
+              drawn: null,
+              base: null,
+            };
+            await runProsody();
+            await render();
+            $("empty").hidden = true;
+            $("roll").hidden = false;
+            for (const b of [
+              "resetPitch",
+              "resetTime",
+              "resetAll",
+              "play",
+              "dl",
+            ])
+              $(b).disabled = false;
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          $("go").disabled = false;
+        }
+
+        async function runProsody() {
+          const T = S.T,
+            t0 = performance.now();
+          const o = await prosodySess.run({
+            input_ids: I64(S.ids),
+            style: F32(S.style, [1, 256]),
+            speed: F32([+$("speed").value], [1]),
+            duration_scale: F32(new Float32Array(T).fill(1), [1, T]),
+            duration_override: F32(S.durOv, [1, T]),
+          });
+          $("tP").textContent = (performance.now() - t0).toFixed(0) + " ms";
+          const dur = Array.from(o.durations.data, Number);
+          const f0 = Float32Array.from(o.f0.data),
+            en = Float32Array.from(o.energy.data);
+          const old = S.base;
+          S.base = {
+            dur,
+            f0,
+            en,
+            pred: Float32Array.from(o.pred_durations.data),
+          };
+          S.k = f0.length / dur.reduce((a, b) => a + b, 0); // f0 values per frame
+          S.starts = [];
+          let acc = 0;
+          for (const d of dur) {
+            S.starts.push(acc);
+            acc += d;
+          }
+          S.frames = acc;
+          // keep drawn curve attached to its phonemes when timing changes
+          const drawn = new Float32Array(f0.length).fill(NaN);
+          if (old && S.drawn) {
+            for (let t = 0; t < S.T; t++) {
+              const a0 = old.starts[t] * old.k,
+                a1 = (old.starts[t] + old.dur[t]) * old.k;
+              const b0 = S.starts[t] * S.k,
+                b1 = (S.starts[t] + dur[t]) * S.k;
+              for (let j = Math.round(b0); j < Math.round(b1); j++) {
+                const src = Math.min(
+                  Math.floor(
+                    a0 + ((j - b0) / Math.max(1, b1 - b0)) * (a1 - a0),
+                  ),
+                  Math.round(a1) - 1,
+                  old.f0.length - 1,
+                );
+                drawn[j] = S.drawn[src];
+              }
+            }
+          }
+          S.base.starts = S.starts;
+          S.base.k = S.k;
+          S.drawn = drawn;
+          // stats for global controls
+          let n = 0,
+            m = 0;
+          for (const v of f0)
+            if (v > VOICED) {
+              m += Math.log(v);
+              n++;
+            }
+          S.logMean = n ? m / n : Math.log(150);
+          let em = 0,
+            ev = 0;
+          for (const v of en) em += v;
+          em /= en.length;
+          for (const v of en) ev += (v - em) ** 2;
+          S.eStd = Math.sqrt(ev / en.length) || 1;
+          const voiced = [...f0].filter((v) => v > VOICED);
+          S.hzLo = Math.max(40, Math.min(...voiced, 200) * 0.6);
+          S.hzHi = Math.min(1200, Math.max(...voiced, 200) * 1.6);
+        }
+
+        function tokenAtF0(j) {
+          // binary search: which token owns f0 index j
+          const f = j / S.k;
+          let lo = 0,
+            hi = S.T - 1;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (S.starts[mid] <= f) lo = mid;
+            else hi = mid - 1;
+          }
+          return lo;
+        }
+        function finalCurves() {
+          const { f0, en } = S.base,
+            L = f0.length;
+          const shift = +$("shift").value,
+            range = +$("range").value,
+            eg = +$("egain").value;
+          const F = new Float32Array(L),
+            E = new Float32Array(L);
+          for (let j = 0; j < L; j++) {
+            const t = tokenAtF0(j),
+              b = f0[j];
+            if (b > VOICED) {
+              if (!isNaN(S.drawn[j])) F[j] = S.drawn[j];
+              else
+                F[j] = Math.exp(
+                  S.logMean +
+                    (Math.log(b) - S.logMean) * range +
+                    ((shift + S.semi[t]) * Math.LN2) / 12,
+                );
+            } else F[j] = b;
+            E[j] = en[j] + (eg + S.eoff[t]) * S.eStd;
+          }
+          return { F, E };
+        }
+
+        let renderTimer = null,
+          renderSeq = 0;
+        function scheduleRender() {
+          clearTimeout(renderTimer);
+          renderTimer = setTimeout(render, 120);
+        }
+        async function render() {
+          if (!S) return;
+          const seq = ++renderSeq;
+          const { F, E } = finalCurves();
+          draw();
+          setStatus("Rendering audio…", "busy");
+          const t0 = performance.now();
+          const feeds = () => ({
+            input_ids: I64(S.ids),
+            style: F32(S.style, [1, 256]),
+            durations: I64(S.base.dur),
+            f0: F32(F, [1, F.length]),
+            energy: F32(E, [1, E.length]),
+          });
+          let o;
+          try {
+            o = await decoderSess.run(feeds());
+          } catch (e) {
+            if ($("ep").value === "wasm") throw e;
+            console.warn("Decoder failed on WebGPU, switching to CPU", e);
+            setStatus("WebGPU decoder failed; switching to CPU…", "busy");
+            $("ep").value = "wasm";
+            await loadDecoder();
+            $("eD").textContent +=
+              " (WebGPU failed: " + String(e.message || e).slice(0, 80) + ")";
+            o = await decoderSess.run(feeds());
+          }
+          if (seq !== renderSeq) return;
+          const ms = performance.now() - t0;
+          audio = Float32Array.from(o.waveform.data, (v) =>
+            Math.max(-1, Math.min(1, v)),
+          );
+          const secs = audio.length / M.sample_rate;
+          $("tD").textContent = ms.toFixed(0) + " ms";
+          $("tA").textContent = secs.toFixed(2) + " s";
+          $("tR").textContent = (ms / 1000 / secs).toFixed(3);
+          setStatus("Ready", "ok");
+          if ($("auto").checked) play();
+        }
+
+        /* ================= playback ================= */
+        let actx = null,
+          src = null,
+          playStart = 0;
+        function play() {
+          if (!audio) return;
+          actx = actx || new AudioContext({ sampleRate: M.sample_rate });
+          actx.resume();
+          try {
+            src?.stop();
+          } catch {}
+          const b = actx.createBuffer(1, audio.length, M.sample_rate);
+          b.copyToChannel(audio, 0);
+          src = actx.createBufferSource();
+          src.buffer = b;
+          src.connect(actx.destination);
+          playStart = actx.currentTime + 0.03;
+          src.start(playStart);
+          const dur = audio.length / M.sample_rate;
+          const tick = () => {
+            if (!actx) return;
+            const t = actx.currentTime - playStart;
+            draw(t >= 0 && t <= dur ? t / dur : null);
+            if (t <= dur) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+        $("play").onclick = play;
+        $("go").onclick = synthesize;
+        $("text").addEventListener("keydown", (e) => {
+          // Enter speaks, Shift+Enter adds a line break
+          if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+          e.preventDefault();
+          if (!$("go").disabled) synthesize();
+        });
+        $("dl").onclick = () => {
+          if (!audio) return;
+          const n = audio.length,
+            sr = M.sample_rate,
+            b = new DataView(new ArrayBuffer(44 + n * 2));
+          const w = (o, s) =>
+            [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+          w(0, "RIFF");
+          b.setUint32(4, 36 + n * 2, true);
+          w(8, "WAVE");
+          w(12, "fmt ");
+          b.setUint32(16, 16, true);
+          b.setUint16(20, 1, true);
+          b.setUint16(22, 1, true);
+          b.setUint32(24, sr, true);
+          b.setUint32(28, sr * 2, true);
+          b.setUint16(32, 2, true);
+          b.setUint16(34, 16, true);
+          w(36, "data");
+          b.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++)
+            b.setInt16(44 + i * 2, audio[i] * 32767, true);
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+          a.download = "kokoro-edited.wav";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        };
+
+        /* ================= editor canvas ================= */
+        const cv = $("roll"),
+          H = 330,
+          PITCH = [10, 210],
+          ENER = [222, 278],
+          STRIP = [286, 324];
+        let ppf = 6; // pixels per frame
+        const hzToY = (hz) => {
+          const a = Math.log(S.hzLo),
+            b = Math.log(S.hzHi);
+          return (
+            PITCH[1] - ((Math.log(hz) - a) / (b - a)) * (PITCH[1] - PITCH[0])
+          );
+        };
+        const yToHz = (y) => {
+          const a = Math.log(S.hzLo),
+            b = Math.log(S.hzHi);
+          return Math.exp(
+            a + ((PITCH[1] - y) / (PITCH[1] - PITCH[0])) * (b - a),
+          );
+        };
+        let lastHead = null;
+        function draw(head = lastHead) {
+          if (!S) return;
+          lastHead = head;
+          const W = Math.max(S.frames * ppf, cv.parentElement.clientWidth),
+            dpr = devicePixelRatio || 1;
+          if (
+            cv.width !== Math.round(W * dpr) ||
+            cv.height !== Math.round(H * dpr)
+          ) {
+            cv.width = Math.round(W * dpr);
+            cv.height = Math.round(H * dpr);
+            cv.style.width = W + "px";
+            cv.style.height = H + "px";
+          }
+          const g = cv.getContext("2d");
+          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          g.clearRect(0, 0, W, H);
+          const col = {
+            ink: getComputedStyle($("text")).color,
+            mute: getComputedStyle($("threads")).color,
+            red: "#e8251a",
+            teal: getComputedStyle(document.querySelector(".sw[style*=teal]"))
+              .backgroundColor,
+            line: getComputedStyle($("text")).borderTopColor,
+          };
+          // token columns
+          for (let t = 0; t < S.T; t++) {
+            const x0 = S.starts[t] * ppf,
+              x1 = x0 + S.base.dur[t] * ppf;
+            if (t % 2) {
+              g.fillStyle = col.line;
+              g.globalAlpha = 0.25;
+              g.fillRect(x0, 0, x1 - x0, H);
+              g.globalAlpha = 1;
+            }
+            if (t === hover.t) {
+              g.fillStyle = col.red;
+              g.globalAlpha = 0.08;
+              g.fillRect(x0, 0, x1 - x0, H);
+              g.globalAlpha = 1;
+            }
+            g.strokeStyle = col.line;
+            g.beginPath();
+            g.moveTo(x1 + 0.5, STRIP[0]);
+            g.lineTo(x1 + 0.5, STRIP[1]);
+            g.stroke();
+            if (!isNaN(S.durOv[t])) {
+              g.fillStyle = col.red;
+              g.fillRect(x0, STRIP[1] - 3, x1 - x0, 3);
+            }
+            const lab =
+              S.chars[t] === "" ? "·" : S.chars[t] === " " ? "␣" : S.chars[t];
+            if (x1 - x0 >= 7) {
+              g.fillStyle = col.ink;
+              g.font = '13px "JetBrains Mono", monospace';
+              g.textAlign = "center";
+              g.fillText(lab, (x0 + x1) / 2, STRIP[0] + 24);
+            }
+            if (S.semi[t]) {
+              g.fillStyle = col.red;
+              g.font = "11px Inter, sans-serif";
+              g.textAlign = "center";
+              if (x1 - x0 > 22)
+                g.fillText(
+                  (S.semi[t] > 0 ? "+" : "") + S.semi[t].toFixed(1),
+                  (x0 + x1) / 2,
+                  PITCH[0] + 10,
+                );
+            }
+          }
+          // pitch grid
+          g.font = "11px Inter, sans-serif";
+          g.textAlign = "left";
+          for (const hz of [60, 80, 100, 150, 200, 300, 400, 600, 800]) {
+            if (hz < S.hzLo || hz > S.hzHi) continue;
+            const y = hzToY(hz);
+            g.strokeStyle = col.line;
+            g.globalAlpha = 0.7;
+            g.beginPath();
+            g.moveTo(0, y + 0.5);
+            g.lineTo(W, y + 0.5);
+            g.stroke();
+            g.globalAlpha = 1;
+            g.fillStyle = col.mute;
+            g.fillText(hz + " Hz", 4 + cv.parentElement.scrollLeft, y - 3);
+          }
+          const { F, E } = finalCurves(),
+            k = S.k;
+          const line = (arr, color, width, alpha) => {
+            g.strokeStyle = color;
+            g.lineWidth = width;
+            g.globalAlpha = alpha;
+            g.beginPath();
+            let on = false;
+            for (let j = 0; j < arr.length; j++) {
+              const v = arr[j],
+                x = ((j + 0.5) / k) * ppf;
+              if (v > VOICED) {
+                const y = hzToY(Math.min(Math.max(v, S.hzLo), S.hzHi));
+                on ? g.lineTo(x, y) : g.moveTo(x, y);
+                on = true;
+              } else on = false;
+            }
+            g.stroke();
+            g.globalAlpha = 1;
+            g.lineWidth = 1;
+          };
+          line(S.base.f0, col.mute, 1.5, 0.8);
+          line(F, col.red, 2.5, 1);
+          // energy lane
+          let lo = Infinity,
+            hi = -Infinity;
+          for (const v of S.base.en) {
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+          }
+          lo -= 2 * S.eStd;
+          hi += 2 * S.eStd;
+          const eY = (v) =>
+            ENER[1] -
+            ((Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) *
+              (ENER[1] - ENER[0]);
+          g.fillStyle = col.teal;
+          g.globalAlpha = 0.35;
+          g.beginPath();
+          g.moveTo(0, ENER[1]);
+          for (let j = 0; j < E.length; j++)
+            g.lineTo(((j + 0.5) / k) * ppf, eY(E[j]));
+          g.lineTo((E.length / k) * ppf, ENER[1]);
+          g.closePath();
+          g.fill();
+          g.globalAlpha = 1;
+          g.fillStyle = col.mute;
+          g.fillText("energy", 4 + cv.parentElement.scrollLeft, ENER[0] + 10);
+          g.strokeStyle = col.line;
+          g.beginPath();
+          g.moveTo(0, ENER[0] - 6.5);
+          g.lineTo(W, ENER[0] - 6.5);
+          g.moveTo(0, STRIP[0] - 4.5);
+          g.lineTo(W, STRIP[0] - 4.5);
+          g.stroke();
+          if (head != null) {
+            const x = head * S.frames * ppf;
+            g.strokeStyle = col.ink;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(x, 0);
+            g.lineTo(x, H);
+            g.stroke();
+            g.lineWidth = 1;
+          }
+        }
+        $("scroller").addEventListener("scroll", () => draw());
+        const resizeObs = new ResizeObserver(() => draw());
+        resizeObs.observe($("scroller"));
+        $("zoom").oninput = (e) => {
+          ppf = +e.target.value;
+          draw();
+        };
+
+        /* interactions */
+        let mode = "shift",
+          hover = { t: -1 },
+          drag = null;
+        $("mShift").onclick = () => {
+          mode = "shift";
+          $("mShift").setAttribute("aria-pressed", "true");
+          $("mDraw").setAttribute("aria-pressed", "false");
+        };
+        $("mDraw").onclick = () => {
+          mode = "draw";
+          $("mDraw").setAttribute("aria-pressed", "true");
+          $("mShift").setAttribute("aria-pressed", "false");
+        };
+        const pos = (e) => {
+          const r = cv.getBoundingClientRect();
+          return { x: e.clientX - r.left, y: e.clientY - r.top };
+        };
+        const tokenAtX = (x) => {
+          const f = x / ppf;
+          let t = 0;
+          while (t < S.T - 1 && S.starts[t + 1] <= f) t++;
+          return t;
+        };
+        const nearBoundary = (x) => {
+          for (let t = 0; t < S.T; t++) {
+            const xe = (S.starts[t] + S.base.dur[t]) * ppf;
+            if (Math.abs(xe - x) <= 5) return t;
+          }
+          return -1;
+        };
+        const semiPerPx = () =>
+          (12 * Math.log2(S.hzHi / S.hzLo)) / (PITCH[1] - PITCH[0]);
+
+        cv.addEventListener("pointermove", (e) => {
+          if (!S) return;
+          const p = pos(e);
+          if (!drag) {
+            const b = p.y >= STRIP[0] - 4 ? nearBoundary(p.x) : -1;
+            cv.style.cursor =
+              b >= 0
+                ? "col-resize"
+                : p.y < ENER[0] - 6
+                  ? mode === "draw"
+                    ? "crosshair"
+                    : "ns-resize"
+                  : "ns-resize";
+            const t = tokenAtX(p.x);
+            if (t !== hover.t) {
+              hover.t = t;
+              draw();
+            }
+            return;
+          }
+          if (drag.kind === "time") {
+            const nd = Math.max(1, Math.round(drag.d0 + (p.x - drag.x0) / ppf));
+            drag.nd = nd;
+            draw();
+            const g = cv.getContext("2d");
+            const x = (S.starts[drag.t] + nd) * ppf;
+            g.strokeStyle = "#e8251a";
+            g.lineWidth = 2;
+            g.beginPath();
+            g.moveTo(x, 0);
+            g.lineTo(x, H);
+            g.stroke();
+            g.lineWidth = 1;
+            setStatus(
+              `${S.chars[drag.t] || "silence"}: ${nd} frames (${(((nd * M.samples_per_frame) / M.sample_rate) * 1000).toFixed(0)} ms)`,
+              "busy",
+            );
+          } else if (drag.kind === "shift") {
+            const ds = Math.round((drag.y0 - p.y) * semiPerPx() * 2) / 2;
+            for (const t of drag.toks) S.semi[t] = drag.s0[t] + ds;
+            draw();
+          } else if (drag.kind === "energy") {
+            const de = ((drag.y0 - p.y) / (ENER[1] - ENER[0])) * 4;
+            for (const t of drag.toks)
+              S.eoff[t] = Math.round((drag.e0[t] + de) * 20) / 20;
+            draw();
+          } else if (drag.kind === "draw") {
+            const hz = Math.min(Math.max(yToHz(p.y), S.hzLo), S.hzHi);
+            const j0 = Math.floor((Math.min(drag.lx, p.x) / ppf) * S.k),
+              j1 = Math.ceil((Math.max(drag.lx, p.x) / ppf) * S.k);
+            const h0 = drag.lhz,
+              span = Math.max(1, j1 - j0);
+            for (
+              let j = Math.max(0, j0);
+              j <= Math.min(S.drawn.length - 1, j1);
+              j++
+            ) {
+              if (S.base.f0[j] <= VOICED) continue;
+              const fr = drag.lx <= p.x ? (j - j0) / span : 1 - (j - j0) / span;
+              S.drawn[j] = Math.exp(
+                Math.log(h0) + (Math.log(hz) - Math.log(h0)) * fr,
+              );
+            }
+            drag.lx = p.x;
+            drag.lhz = hz;
+            draw();
+          }
+        });
+        cv.addEventListener("pointerdown", (e) => {
+          if (!S) return;
+          cv.setPointerCapture(e.pointerId);
+          const p = pos(e),
+            t = tokenAtX(p.x);
+          const b = p.y >= STRIP[0] - 4 ? nearBoundary(p.x) : -1;
+          const group =
+            e.shiftKey && S.word[t] >= 0
+              ? S.word
+                  .map((w, i) => (w === S.word[t] ? i : -1))
+                  .filter((i) => i >= 0)
+              : [t];
+          if (b >= 0)
+            drag = {
+              kind: "time",
+              t: b,
+              x0: p.x,
+              d0: S.base.dur[b],
+              nd: S.base.dur[b],
+            };
+          else if (p.y >= ENER[0] - 6 && p.y < STRIP[0] - 4)
+            drag = {
+              kind: "energy",
+              toks: group,
+              y0: p.y,
+              e0: Float32Array.from(S.eoff),
+            };
+          else if (p.y < ENER[0] - 6)
+            drag =
+              mode === "draw"
+                ? {
+                    kind: "draw",
+                    lx: p.x,
+                    lhz: Math.min(Math.max(yToHz(p.y), S.hzLo), S.hzHi),
+                  }
+                : {
+                    kind: "shift",
+                    toks: group,
+                    y0: p.y,
+                    s0: Float32Array.from(S.semi),
+                  };
+        });
+        const endDrag = async () => {
+          if (!drag) return;
+          const d = drag;
+          drag = null;
+          if (d.kind === "time") {
+            if (d.nd === d.d0) {
+              draw();
+              setStatus("Ready", "ok");
+              return;
+            }
+            S.durOv[d.t] = d.nd;
+            setStatus("Re-predicting pitch for new timing…", "busy");
+            await runProsody();
+          }
+          scheduleRender();
+        };
+        cv.addEventListener("pointerup", endDrag);
+        cv.addEventListener("pointercancel", endDrag);
+        cv.addEventListener("pointerleave", () => {
+          if (!drag && hover.t !== -1) {
+            hover.t = -1;
+            draw();
+          }
+        });
+        cv.addEventListener("dblclick", (e) => {
+          // double-click: clear edits on that phoneme
+          if (!S) return;
+          const t = tokenAtX(pos(e).x);
+          S.semi[t] = 0;
+          S.eoff[t] = 0;
+          for (
+            let j = Math.round(S.starts[t] * S.k);
+            j < Math.round((S.starts[t] + S.base.dur[t]) * S.k);
+            j++
+          )
+            S.drawn[j] = NaN;
+          scheduleRender();
+        });
+
+        /* global controls */
+        const fmt = {
+          speed: (v) => (+v).toFixed(2) + "×",
+          shift: (v) => (v > 0 ? "+" : "") + v + " st",
+          range: (v) => Math.round(v * 100) + "%",
+          egain: (v) => (+v).toFixed(2),
+        };
+        for (const id of ["speed", "shift", "range", "egain"]) {
+          $(id).oninput = (e) => {
+            $(id + "V").textContent = fmt[id](e.target.value);
+            if (S && id !== "speed") draw();
+          };
+          $(id).onchange = async () => {
+            if (!S) return;
+            if (id === "speed") await runProsody();
+            scheduleRender();
+          };
+        }
+        $("resetPitch").onclick = () => {
+          if (!S) return;
+          S.semi.fill(0);
+          S.eoff.fill(0);
+          S.drawn.fill(NaN);
+          $("shift").value = 0;
+          $("range").value = 1;
+          $("egain").value = 0;
+          for (const id of ["shift", "range", "egain"])
+            $(id + "V").textContent = fmt[id]($(id).value);
+          scheduleRender();
+        };
+        $("resetTime").onclick = async () => {
+          if (!S) return;
+          S.durOv.fill(NaN);
+          $("speed").value = 1;
+          $("speedV").textContent = "1.00×";
+          await runProsody();
+          scheduleRender();
+        };
+        $("resetAll").onclick = async () => {
+          if (!S) return;
+          $("resetPitch").onclick();
+          await $("resetTime").onclick();
+        };
+
+        // try the default folder automatically when served over http
+        if (location.protocol.startsWith("http"))
+          fetch("kokoro_onnx/manifest.json", { method: "HEAD" })
+            .then((r) => {
+              if (r.ok) fromUrl("kokoro_onnx/");
+            })
+            .catch(() => {});
+      }
+    </script>
+  </body>
+</html>
