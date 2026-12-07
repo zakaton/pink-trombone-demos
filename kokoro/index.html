@@ -379,9 +379,9 @@ Wait, you really built this yourself? That's amazing!</textarea
               <input
                 type="range"
                 id="zoom"
-                min="2"
+                min="0.5"
                 max="16"
-                step="1"
+                step="any"
                 value="6"
                 style="width: 110px"
             /></label>
@@ -840,6 +840,7 @@ Wait, you really built this yourself? That's amazing!</textarea
             await render();
             $("empty").hidden = true;
             $("roll").hidden = false;
+            fitTimeline();
             for (const b of [
               "resetPitch",
               "resetTime",
@@ -1251,6 +1252,20 @@ Wait, you really built this yourself? That's amazing!</textarea
         $("scroller").addEventListener("scroll", () => draw());
         const resizeObs = new ResizeObserver(() => draw());
         resizeObs.observe($("scroller"));
+        function fitTimeline() {
+          // zoom so the whole sentence fits the editor's width
+          if (!S?.frames) return;
+          ppf = Math.max(
+            0.5,
+            Math.min(
+              +$("zoom").max,
+              ($("scroller").clientWidth - 2) / S.frames,
+            ),
+          );
+          $("zoom").value = ppf;
+          $("scroller").scrollLeft = 0;
+          draw();
+        }
         $("zoom").oninput = (e) => {
           ppf = +e.target.value;
           draw();
@@ -1312,17 +1327,11 @@ Wait, you really built this yourself? That's amazing!</textarea
           }
           if (drag.kind === "time") {
             const nd = Math.max(1, Math.round(drag.d0 + (p.x - drag.x0) / ppf));
-            drag.nd = nd;
-            draw();
-            const g = cv.getContext("2d");
-            const x = (S.starts[drag.t] + nd) * ppf;
-            g.strokeStyle = "#e8251a";
-            g.lineWidth = 2;
-            g.beginPath();
-            g.moveTo(x, 0);
-            g.lineTo(x, H);
-            g.stroke();
-            g.lineWidth = 1;
+            if (nd !== drag.nd) {
+              drag.nd = nd;
+              previewDuration(drag.snap, drag.t, nd);
+              draw();
+            }
             setStatus(
               `${S.chars[drag.t] || "silence"}: ${nd} frames (${(((nd * M.samples_per_frame) / M.sample_rate) * 1000).toFixed(0)} ms)`,
               "busy",
@@ -1377,6 +1386,12 @@ Wait, you really built this yourself? That's amazing!</textarea
               x0: p.x,
               d0: S.base.dur[b],
               nd: S.base.dur[b],
+              snap: {
+                base: S.base,
+                drawn: S.drawn,
+                starts: S.starts,
+                frames: S.frames,
+              },
             };
           else if (p.y >= ENER[0] - 6 && p.y < STRIP[0] - 4)
             drag = {
@@ -1400,11 +1415,61 @@ Wait, you really built this yourself? That's amazing!</textarea
                     s0: Float32Array.from(S.semi),
                   };
         });
+        function retime(arr, oldStarts, oldDur, newStarts, newDur, k) {
+          const total = Math.round((newStarts.at(-1) + newDur.at(-1)) * k),
+            out = new Float32Array(total).fill(NaN);
+          for (let t = 0; t < newDur.length; t++) {
+            const a0 = oldStarts[t] * k,
+              a1 = (oldStarts[t] + oldDur[t]) * k,
+              b0 = newStarts[t] * k,
+              b1 = (newStarts[t] + newDur[t]) * k;
+            for (let j = Math.round(b0); j < Math.round(b1); j++)
+              out[j] =
+                arr[
+                  Math.min(
+                    Math.floor(
+                      a0 + ((j - b0) / Math.max(1, b1 - b0)) * (a1 - a0),
+                    ),
+                    Math.round(a1) - 1,
+                    arr.length - 1,
+                  )
+                ];
+          }
+          return out;
+        }
+        function previewDuration(snap, t, nd) {
+          // live stretch while dragging; the real prediction comes on release
+          const dur = snap.base.dur.slice();
+          dur[t] = nd;
+          const starts = [];
+          let acc = 0;
+          for (const d of dur) {
+            starts.push(acc);
+            acc += d;
+          }
+          const k = snap.base.k,
+            args = [snap.base.starts, snap.base.dur, starts, dur, k];
+          S.base = {
+            ...snap.base,
+            dur,
+            starts,
+            f0: retime(snap.base.f0, ...args),
+            en: retime(snap.base.en, ...args),
+          };
+          S.drawn = retime(snap.drawn, ...args);
+          S.starts = starts;
+          S.frames = acc;
+        }
         const endDrag = async () => {
           if (!drag) return;
           const d = drag;
           drag = null;
           if (d.kind === "time") {
+            // put the real (pre-drag) state back: runProsody remaps the drawn curve from it
+            S.base = d.snap.base;
+            S.drawn = d.snap.drawn;
+            S.starts = d.snap.starts;
+            S.frames = d.snap.frames;
             if (d.nd === d.d0) {
               draw();
               setStatus("Ready", "ok");
