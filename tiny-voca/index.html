@@ -1,0 +1,1570 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tiny-voca prosody editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE: precise studio tool; IDEA: a source-filter voice desk: pitch, voicing and energy lanes over a phoneme timeline;
+   PICTURE: the editable timeline; COLOUR: steel ground, ink, alarm-red pitch, teal energy;
+   TYPE: Inter Tight titles, Inter body, JetBrains Mono for phonemes; LAYOUT: controls, big editor, file + engine cards. */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#e9edf0, #14171a);
+        --panel: light-dark(#fff, #1d2125);
+        --ink: light-dark(#111417, #eef1f3);
+        --mute: light-dark(#5b6670, #9aa5ae);
+        --line: light-dark(#cfd6dc, #2d3338);
+        --red: #e8251a;
+        --teal: light-dark(#0f8b8d, #3cc6c8);
+        --lane: light-dark(#f4f6f8, #171a1d);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 Inter,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2 {
+        font-family: "Inter Tight", Inter, sans-serif;
+        line-height: 1.05;
+        margin: 0;
+        text-wrap: balance;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: clamp(20px, 3.5vw, 44px) max(4vw, 16px);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <style>
+        header {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px 24px;
+          align-items: end;
+          justify-content: space-between;
+          margin-bottom: 18px;
+        }
+        header h1 {
+          font-size: clamp(28px, 4.2vw, 44px);
+        }
+        header p {
+          margin: 6px 0 0;
+          color: var(--mute);
+          max-width: 70ch;
+        }
+        .status {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        .dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background: var(--line);
+          flex: none;
+        }
+        .dot.ok {
+          background: #2fae5b;
+        }
+        .dot.busy {
+          background: var(--red);
+          animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+          50% {
+            opacity: 0.3;
+          }
+        }
+      </style>
+      <header>
+        <div>
+          <h1>tiny-voca prosody editor</h1>
+          <p>
+            tiny-voca (4.5M parameters) in plain JavaScript, with its
+            source-filter controls opened up: a pitch curve in Hz that drives
+            the pulse oscillator, where the voice buzzes or whispers, energy,
+            and the length of every phoneme.
+          </p>
+        </div>
+        <div class="status">
+          <span class="dot" id="dot"></span><span id="status">Starting…</span>
+        </div>
+      </header>
+
+      <style>
+        .card {
+          background: var(--panel);
+          border: 1px solid var(--line);
+          border-radius: 14px;
+        }
+        .top {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 14px;
+          padding: 16px 18px;
+        }
+        @media (max-width: 760px) {
+          .top {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        textarea {
+          width: 100%;
+          min-height: 84px;
+          resize: vertical;
+          font:
+            16px/1.5 Inter,
+            sans-serif;
+          color: var(--ink);
+          background: transparent;
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          padding: 10px 12px;
+        }
+        textarea:focus,
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible {
+          outline: 2px solid var(--red);
+          outline-offset: 2px;
+        }
+        .row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+        }
+        .col {
+          display: grid;
+          gap: 10px;
+          align-content: start;
+        }
+        button,
+        .file,
+        select {
+          font:
+            500 15px Inter,
+            sans-serif;
+          min-height: 44px;
+          padding: 0 16px;
+          border-radius: 10px;
+          border: 1px solid var(--line);
+          background: transparent;
+          color: var(--ink);
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+        select {
+          padding: 0 10px;
+        }
+        button.primary {
+          background: var(--red);
+          border-color: var(--red);
+          color: #fff;
+        }
+        button:disabled,
+        select:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+        }
+        .file input {
+          display: none;
+        }
+        label.sl {
+          display: grid;
+          grid-template-columns: 7.5em minmax(0, 1fr) 4.4em;
+          align-items: center;
+          gap: 10px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+        label.sl output {
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          color: var(--ink);
+        }
+        input[type="range"] {
+          accent-color: var(--red);
+          width: 100%;
+        }
+        .chk {
+          gap: 6px;
+          font-size: 14px;
+          color: var(--mute);
+        }
+      </style>
+      <section class="card">
+        <div class="top">
+          <div class="col">
+            <textarea id="text" spellcheck="false">Hello World</textarea>
+            <div class="row">
+              <select id="voice" aria-label="Voice" disabled>
+                <option>Voice</option>
+              </select>
+              <button class="primary" id="go" disabled>Synthesize</button>
+              <button id="play" disabled>Play</button>
+              <button id="dl" disabled>Download WAV</button>
+              <label class="row chk"
+                ><input type="checkbox" id="auto" checked /> Play after each
+                edit</label
+              >
+              <span class="chk" style="font-size: 13px"
+                >Enter to synthesize · Shift+Enter for a new line</span
+              >
+            </div>
+          </div>
+          <div class="col" style="min-width: min(340px, 100%)">
+            <label class="sl"
+              >Speed
+              <input
+                type="range"
+                id="speed"
+                min="0.5"
+                max="2"
+                step="0.05"
+                value="1"
+              /><output id="speedV">1.00×</output></label
+            >
+            <label class="sl"
+              >Pitch shift
+              <input
+                type="range"
+                id="shift"
+                min="-12"
+                max="12"
+                step="0.5"
+                value="0"
+              /><output id="shiftV">0 st</output></label
+            >
+            <label class="sl"
+              >Pitch range
+              <input
+                type="range"
+                id="range"
+                min="0"
+                max="2.5"
+                step="0.05"
+                value="1"
+              /><output id="rangeV">100%</output></label
+            >
+            <label class="sl"
+              >Energy
+              <input
+                type="range"
+                id="egain"
+                min="-2"
+                max="2"
+                step="0.05"
+                value="0"
+              /><output id="egainV">0.00</output></label
+            >
+          </div>
+        </div>
+      </section>
+
+      <style>
+        .editor {
+          margin-top: 14px;
+          overflow: hidden;
+        }
+        .bar {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+          justify-content: space-between;
+          padding: 12px 16px;
+          border-bottom: 1px solid var(--line);
+        }
+        .seg {
+          display: inline-flex;
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          overflow: hidden;
+        }
+        .seg button {
+          border: 0;
+          border-radius: 0;
+          min-height: 40px;
+        }
+        .seg button[aria-pressed="true"] {
+          background: var(--ink);
+          color: var(--panel);
+        }
+        .scroller {
+          overflow-x: auto;
+          position: relative;
+          background: var(--lane);
+        }
+        #roll {
+          display: block;
+          touch-action: none;
+        }
+        .empty {
+          padding: 60px 20px;
+          text-align: center;
+          color: var(--mute);
+        }
+        .legend {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px 14px;
+          font-size: 13px;
+          color: var(--mute);
+          padding: 10px 16px;
+          border-top: 1px solid var(--line);
+        }
+        .sw {
+          display: inline-block;
+          width: 18px;
+          height: 4px;
+          border-radius: 2px;
+          vertical-align: middle;
+          margin-right: 6px;
+        }
+      </style>
+      <section class="card editor">
+        <div class="bar">
+          <div class="row">
+            <span class="seg" role="group" aria-label="Editing tool">
+              <button id="mShift" aria-pressed="true">Shift phonemes</button>
+              <button id="mDraw" aria-pressed="false">Draw curves</button>
+            </span>
+            <label class="row chk" style="gap: 8px"
+              >Zoom
+              <input
+                type="range"
+                id="zoom"
+                min="0.5"
+                max="16"
+                step="any"
+                value="6"
+                style="width: 110px"
+            /></label>
+          </div>
+          <div class="row">
+            <button id="copyT" disabled>Copy timings</button>
+            <button id="resetPitch" disabled>
+              Reset pitch, voicing &amp; energy
+            </button>
+            <button id="resetTime" disabled>Reset timing</button>
+          </div>
+        </div>
+        <div class="scroller" id="scroller">
+          <div class="empty" id="empty">
+            Synthesize a sentence to edit it here.
+          </div>
+          <canvas id="roll" hidden></canvas>
+        </div>
+        <div class="legend">
+          <span
+            ><i class="sw" style="background: var(--red)"></i>Pitch heard
+            (dashed where unvoiced)</span
+          >
+          <span
+            ><i class="sw" style="background: var(--mute)"></i>Model's
+            prediction</span
+          >
+          <span
+            ><i class="sw" style="background: var(--ink)"></i>Voiced (click or
+            drag the thin lane to voice or whisper)</span
+          >
+          <span><i class="sw" style="background: var(--teal)"></i>Energy</span>
+          <span
+            >Drag phoneme edges to retime · Alt-drag a word boundary to add a
+            pause · Shift-drag moves a whole word · double-click clears a
+            phoneme</span
+          >
+        </div>
+      </section>
+
+      <style>
+        .grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+          gap: 14px;
+          margin-top: 14px;
+        }
+        @media (max-width: 820px) {
+          .grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .pad {
+          padding: 16px 18px;
+        }
+        .pad h2 {
+          font-size: 17px;
+          margin-bottom: 10px;
+        }
+        dl {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          gap: 6px 14px;
+          margin: 0;
+          font-size: 14px;
+        }
+        dt {
+          color: var(--mute);
+        }
+        dd {
+          margin: 0;
+          text-align: right;
+          font-variant-numeric: tabular-nums;
+          overflow-wrap: anywhere;
+        }
+        .small {
+          font-size: 13px;
+          color: var(--mute);
+          margin: 10px 0 0;
+        }
+        code,
+        .ipa {
+          font-family: "JetBrains Mono", monospace;
+          font-size: 13px;
+          overflow-wrap: anywhere;
+        }
+        .ipa {
+          color: var(--mute);
+          line-height: 1.8;
+        }
+      </style>
+      <div class="grid">
+        <div class="card pad">
+          <h2>Model file</h2>
+          <div class="row">
+            <label class="file"
+              >Load a local .gguf…<input type="file" id="file" accept=".gguf"
+            /></label>
+          </div>
+          <p class="small">
+            By default the page downloads <code>tiny-voca-js.gguf</code> (8 MB,
+            the model and its phonemizer in one file) from Hugging Face once;
+            the browser caches it. To work offline, download that file and load
+            it here, or open the page with <code>?file=tiny-voca-js.gguf</code>.
+            Open the page through <code>python3 serve.py</code>: the model runs
+            in a background worker, which browsers only allow from a web
+            address.
+          </p>
+          <p class="small">Phonemes for this sentence:</p>
+          <div class="ipa" id="ipa">—</div>
+        </div>
+        <div class="card pad">
+          <h2>Engine</h2>
+          <dl>
+            <dt>Model</dt>
+            <dd id="eM">—</dd>
+            <dt>Prosody time</dt>
+            <dd id="tP">—</dd>
+            <dt>Render time</dt>
+            <dd id="tD">—</dd>
+            <dt>Audio length</dt>
+            <dd id="tA">—</dd>
+            <dt>Real-time factor</dt>
+            <dd id="tR">—</dd>
+          </dl>
+          <p class="small">
+            Runs in plain JavaScript on one CPU thread, in a background worker.
+            Pitch, voicing and energy edits re-run only the second half of the
+            model; timing edits re-run both halves.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+      {
+        const $ = (id) => document.getElementById(id);
+        const setStatus = (m, s) => {
+          $("status").textContent = m;
+          $("dot").className = "dot " + (s || "");
+        };
+        const { wav, limited } = await import("./text.js");
+
+        /* ================= worker ================= */
+        let worker;
+        try {
+          worker = new Worker("./worker.js", { type: "module" });
+        } catch (e) {
+          setStatus(
+            "Could not start the model worker; open this page through serve.py",
+            "",
+          );
+          throw e;
+        }
+        let rid = 0;
+        const pend = {};
+        worker.onmessage = ({ data }) => {
+          if (!("ok" in data)) {
+            setStatus(
+              `Downloading the model… ${(data.got / 1e6).toFixed(1)} MB`,
+              "busy",
+            );
+            return;
+          }
+          const p = pend[data.id];
+          delete pend[data.id];
+          data.ok ? p.res(data.result) : p.rej(new Error(data.error));
+        };
+        worker.onerror = (e) =>
+          setStatus(
+            "Model worker failed: " +
+              (e.message || "open the page through serve.py, not as a file"),
+            "",
+          );
+        const call = (cmd, args = {}, transfer = []) =>
+          new Promise((res, rej) => {
+            const id = ++rid;
+            pend[id] = { res, rej };
+            worker.postMessage({ id, cmd, ...args }, transfer);
+          });
+
+        /* ================= model ================= */
+        let MI = null,
+          REF = 200,
+          HOP = 256,
+          SR = 24000,
+          FMIN = 50,
+          FMAX = 600;
+        const DEFAULT_URL =
+          "https://huggingface.co/n4ze3m/tiny-voca/resolve/main/gguf/tiny-voca-js.gguf";
+        async function load(args, label) {
+          try {
+            $("go").disabled = true;
+            setStatus("Loading the model…", "busy");
+            MI = await call("load", args, args.buffer ? [args.buffer] : []);
+            const c = MI.config;
+            REF = c.pitch_reference_hz;
+            HOP = c.hop;
+            SR = c.sample_rate;
+            FMIN = c.f0_min;
+            FMAX = c.f0_max;
+            const sel = $("voice");
+            sel.innerHTML = "";
+            for (const v of MI.voices)
+              sel.append(
+                new Option(
+                  v === "F2" ? "F2 · female" : v === "M2" ? "M2 · male" : v,
+                  v,
+                ),
+              );
+            let saved = null;
+            try {
+              saved = localStorage.getItem("tv-voice");
+            } catch {}
+            sel.value = MI.voices.includes(saved)
+              ? saved
+              : MI.voices.includes("M2")
+                ? "M2"
+                : MI.voices[0];
+            sel.disabled = false;
+            $("go").disabled = false;
+            $("eM").textContent =
+              `${label} · ${MI.megabytes.toFixed(1)} MB · ready in ${(MI.ms / 1000).toFixed(1)} s`;
+            setStatus("Ready", "ok");
+            if (!S) synthesize();
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+        }
+        const query = new URLSearchParams(location.search);
+        if (location.protocol.startsWith("http"))
+          load(
+            { url: query.get("file") || DEFAULT_URL },
+            query.get("file") || "tiny-voca-js.gguf",
+          );
+        else
+          setStatus(
+            "Open this page through serve.py (python3 serve.py), not as a file",
+            "",
+          );
+        $("file").onchange = async (e) => {
+          const f = e.target.files[0];
+          if (f) load({ buffer: await f.arrayBuffer() }, f.name);
+        };
+
+        /* ================= state ================= */
+        // S: one sentence, its prediction (base) and every edit on it.
+        let S = null,
+          audio = null;
+        const LN2_12 = Math.LN2 / 12;
+        const val = (id) => +$(id).value;
+        const label = (sym, st) =>
+          sym === "<bos>" || sym === "<eos>"
+            ? "·"
+            : sym === "<sp>"
+              ? "␣"
+              : sym === "<unk>"
+                ? "?"
+                : (["", "ˈ", "ˌ"][st] || "") + sym;
+
+        async function synthesize() {
+          const text = $("text").value.trim();
+          if (!text || !MI) return;
+          $("go").disabled = true;
+          try {
+            setStatus("Phonemizing…", "busy");
+            const ph = await call("phonemize", { text });
+            $("ipa").textContent =
+              ph.ids
+                .map((_, i) => label(ph.symbols[i], ph.stress[i]))
+                .filter((s) => s !== "·")
+                .join(" ") +
+              (ph.unknown.length
+                ? `   (not recognised: ${ph.unknown.join(", ")})`
+                : "");
+            const T = ph.ids.length;
+            let w = 0;
+            const word = ph.symbols.map((s) =>
+              MI.isPause[MI.symbols.indexOf(s)] ? (w++, -1) : w,
+            );
+            S = {
+              ids: ph.ids,
+              stress: ph.stress,
+              syms: ph.symbols,
+              word,
+              T,
+              durOv: new Float32Array(T).fill(NaN),
+              semi: new Float32Array(T),
+              eoff: new Float32Array(T),
+              drawnP: null,
+              drawnE: null,
+              voiceEdit: null,
+              base: null,
+              scale: null,
+            };
+            await predict();
+            $("empty").hidden = true;
+            $("roll").hidden = false;
+            for (const b of ["play", "dl", "resetPitch", "resetTime", "copyT"])
+              $(b).disabled = false;
+            fitTimeline();
+            await render();
+            if (ph.truncated)
+              setStatus(
+                "That text is too long for one utterance; editing its first part",
+                "ok",
+              );
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          $("go").disabled = false;
+        }
+
+        // Stretch frame-level curves to new token lengths (nearest index within each token).
+        function retime(arr, oldStarts, oldDur, newStarts, newDur) {
+          const total = newStarts.at(-1) + newDur.at(-1),
+            out = new Float32Array(total).fill(NaN);
+          if (!arr) return out;
+          for (let t = 0; t < newDur.length; t++) {
+            if (!oldDur[t]) continue;
+            const a0 = oldStarts[t],
+              a1 = a0 + oldDur[t],
+              b0 = newStarts[t],
+              b1 = b0 + newDur[t];
+            for (let j = b0; j < b1; j++)
+              out[j] =
+                arr[
+                  Math.min(
+                    Math.floor(
+                      a0 + ((j - b0) / Math.max(1, b1 - b0)) * (a1 - a0),
+                    ),
+                    a1 - 1,
+                  )
+                ];
+          }
+          return out;
+        }
+        const startsOf = (dur) => {
+          const s = [];
+          let acc = 0;
+          for (const d of dur) {
+            s.push(acc);
+            acc += d;
+          }
+          return s;
+        };
+
+        async function predict() {
+          setStatus("Predicting timing and pitch…", "busy");
+          const r = await call("predict", {
+            ids: S.ids,
+            stress: S.stress,
+            options: {
+              voice: $("voice").value,
+              speed: val("speed"),
+              durationOverride: Array.from(S.durOv),
+            },
+          });
+          $("tP").textContent = r.ms.toFixed(0) + " ms";
+          const old = S.base,
+            dur = Array.from(r.durations),
+            starts = startsOf(dur);
+          S.base = {
+            dur,
+            starts,
+            frames: r.frames,
+            logF0: r.logF0,
+            vlog: r.voicedLogit,
+            energy: r.energy,
+          };
+          // keep drawn pitch/energy and voicing edits attached to their phonemes
+          const remap = (arr) =>
+            old && arr
+              ? retime(arr, old.starts, old.dur, starts, dur)
+              : new Float32Array(r.frames).fill(NaN);
+          S.drawnP = remap(S.drawnP);
+          S.drawnE = remap(S.drawnE);
+          S.voiceEdit = remap(S.voiceEdit);
+          let m = 0,
+            n = 0;
+          for (let t = 0; t < r.frames; t++)
+            if (r.voicedLogit[t] > 0) {
+              m += r.logF0[t];
+              n++;
+            }
+          S.mean = m / Math.max(n, 1); // as upstream applyGlobal
+          let em = 0,
+            ev = 0;
+          for (const v of r.energy) em += v;
+          em /= r.frames;
+          for (const v of r.energy) ev += (v - em) ** 2;
+          S.eStd = Math.sqrt(ev / r.frames) || 1;
+          if (!S.scale) {
+            // fixed per sentence so edits do not make the view jump
+            let lo = Infinity,
+              hi = -Infinity,
+              elo = Infinity,
+              ehi = -Infinity;
+            for (let t = 0; t < r.frames; t++) {
+              if (r.voicedLogit[t] > 0) {
+                const hz = REF * Math.exp(r.logF0[t]);
+                lo = Math.min(lo, hz);
+                hi = Math.max(hi, hz);
+              }
+              elo = Math.min(elo, r.energy[t]);
+              ehi = Math.max(ehi, r.energy[t]);
+            }
+            if (!isFinite(lo)) {
+              lo = 120;
+              hi = 240;
+            }
+            S.scale = {
+              hzLo: Math.max(FMIN, lo / 1.6),
+              hzHi: Math.min(FMAX, hi * 1.6),
+              eLo: elo - 2 * S.eStd,
+              eHi: ehi + 2 * S.eStd,
+            };
+          }
+        }
+
+        function tokenAtFrame(f) {
+          let lo = 0,
+            hi = S.T - 1;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (S.base.starts[mid] <= f) lo = mid;
+            else hi = mid - 1;
+          }
+          return lo;
+        }
+
+        // Final curves sent to the model. Without edits this is exactly upstream's synthesize(): the range acts around the
+        // mean of the voiced frames, the global shift moves only the oscillator, and the acoustic stack sees the rest.
+        function curves() {
+          const b = S.base,
+            F = b.frames,
+            range = val("range"),
+            shift = val("shift") * LN2_12,
+            eg = val("egain");
+          const pitch = new Float64Array(F),
+            osc = new Float64Array(F),
+            voicing = new Float32Array(F),
+            energy = new Float32Array(F),
+            heard = new Float32Array(F);
+          for (let f = 0; f < F; f++) {
+            const t = tokenAtFrame(f);
+            const ranged =
+              range === 1 ? b.logF0[f] : S.mean + (b.logF0[f] - S.mean) * range;
+            pitch[f] = isNaN(S.drawnP[f])
+              ? ranged + S.semi[t] * LN2_12
+              : Math.log(S.drawnP[f] / REF) - shift; // drawn = heard pitch
+            osc[f] = pitch[f] + shift;
+            voicing[f] = isNaN(S.voiceEdit[f])
+              ? b.vlog[f] > 0
+                ? 1
+                : 0
+              : S.voiceEdit[f];
+            energy[f] = isNaN(S.drawnE[f])
+              ? eg === 0 && S.eoff[t] === 0
+                ? b.energy[f]
+                : b.energy[f] + (eg + S.eoff[t]) * S.eStd
+              : S.drawnE[f];
+            heard[f] = Math.min(Math.max(REF * Math.exp(osc[f]), FMIN), FMAX);
+          }
+          return { pitch, osc, voicing, energy, heard };
+        }
+
+        let busy = false,
+          again = false;
+        async function render() {
+          if (!S?.base) return;
+          if (busy) {
+            again = true;
+            return;
+          }
+          busy = true;
+          try {
+            do {
+              again = false;
+              const c = curves();
+              draw();
+              setStatus("Rendering…", "busy");
+              const r = await call("render", {
+                ids: S.ids,
+                stress: S.stress,
+                options: {
+                  voice: $("voice").value,
+                  durations: S.base.dur,
+                  pitch: c.pitch,
+                  oscillator: c.osc,
+                  voicing: c.voicing,
+                  energy: c.energy,
+                  seed: 0,
+                },
+              });
+              if (again) continue;
+              audio = limited(r.audio);
+              const secs = audio.length / SR;
+              $("tD").textContent = r.ms.toFixed(0) + " ms";
+              $("tA").textContent = secs.toFixed(2) + " s";
+              $("tR").textContent = (r.ms / 1000 / secs).toFixed(3);
+              setStatus("Ready", "ok");
+              if ($("auto").checked) play();
+            } while (again);
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          busy = false;
+        }
+        let renderTimer = null;
+        const scheduleRender = () => {
+          clearTimeout(renderTimer);
+          renderTimer = setTimeout(render, 60);
+        };
+        async function retimeThenRender() {
+          try {
+            await predict();
+            draw();
+            await render();
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+        }
+
+        /* ================= playback, download, timings ================= */
+        let actx = null,
+          src = null,
+          playStart = 0;
+        function play() {
+          if (!audio) return;
+          actx = actx || new AudioContext({ sampleRate: SR });
+          actx.resume();
+          try {
+            src?.stop();
+          } catch {}
+          const b = actx.createBuffer(1, audio.length, SR);
+          b.copyToChannel(audio, 0);
+          src = actx.createBufferSource();
+          src.buffer = b;
+          src.connect(actx.destination);
+          playStart = actx.currentTime + 0.03;
+          src.start(playStart);
+          const dur = audio.length / SR;
+          const tick = () => {
+            const t = actx.currentTime - playStart;
+            draw(t >= 0 && t <= dur ? t / dur : null);
+            if (t <= dur) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+        $("play").onclick = play;
+        $("go").onclick = synthesize;
+        $("text").addEventListener("keydown", (e) => {
+          // Enter speaks, Shift+Enter adds a line break
+          if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+          e.preventDefault();
+          if (!$("go").disabled) synthesize();
+        });
+        $("dl").onclick = () => {
+          if (!audio) return;
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob([wav(audio, SR)], { type: "audio/wav" }),
+          );
+          a.download = "tiny-voca-edited.wav";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        };
+        $("copyT").onclick = async () => {
+          if (!S?.base) return;
+          const c = curves(),
+            sec = HOP / SR,
+            out = [];
+          for (let t = 0; t < S.T; t++) {
+            const d = S.base.dur[t];
+            if (!d) continue;
+            const s0 = S.base.starts[t];
+            let hz = 0,
+              v = 0;
+            for (let f = s0; f < s0 + d; f++)
+              if (c.voicing[f] >= 0.5) {
+                hz += Math.log(c.heard[f]);
+                v++;
+              }
+            out.push({
+              phoneme: S.syms[t],
+              stress: S.stress[t],
+              pause: !!MI.isPause[S.ids[t]],
+              start: +(s0 * sec).toFixed(4),
+              end: +((s0 + d) * sec).toFixed(4),
+              pitch_hz: v ? +Math.exp(hz / v).toFixed(1) : null,
+              voiced: +(v / d).toFixed(2),
+            });
+          }
+          try {
+            await navigator.clipboard.writeText(JSON.stringify(out, null, 1));
+            setStatus(
+              `Copied timings for ${out.length} phonemes and pauses`,
+              "ok",
+            );
+          } catch {
+            setStatus("The browser blocked clipboard access", "");
+          }
+        };
+
+        /* ================= timeline ================= */
+        const cv = $("roll"),
+          H = 352,
+          PITCH = [10, 196],
+          VOICE = [206, 222],
+          ENER = [234, 284],
+          STRIP = [296, 338];
+        let ppf = 6,
+          hoverT = -1,
+          drag = null,
+          lastHead = null,
+          mode = "shift";
+        const hzToY = (hz) => {
+          const a = Math.log(S.scale.hzLo),
+            b = Math.log(S.scale.hzHi);
+          return (
+            PITCH[1] - ((Math.log(hz) - a) / (b - a)) * (PITCH[1] - PITCH[0])
+          );
+        };
+        const yToHz = (y) => {
+          const a = Math.log(S.scale.hzLo),
+            b = Math.log(S.scale.hzHi);
+          return Math.min(
+            FMAX,
+            Math.max(
+              FMIN,
+              Math.exp(a + ((PITCH[1] - y) / (PITCH[1] - PITCH[0])) * (b - a)),
+            ),
+          );
+        };
+        const eToY = (v) =>
+          ENER[1] -
+          ((Math.min(Math.max(v, S.scale.eLo), S.scale.eHi) - S.scale.eLo) /
+            (S.scale.eHi - S.scale.eLo)) *
+            (ENER[1] - ENER[0]);
+        const yToE = (y) =>
+          S.scale.eLo +
+          ((ENER[1] - Math.min(Math.max(y, ENER[0]), ENER[1])) /
+            (ENER[1] - ENER[0])) *
+            (S.scale.eHi - S.scale.eLo);
+        const colors = () => ({
+          ink: getComputedStyle($("text")).color,
+          mute: getComputedStyle(document.querySelector(".small")).color,
+          line: getComputedStyle($("text")).borderTopColor,
+          teal: getComputedStyle(document.querySelector(".sw[style*=teal]"))
+            .backgroundColor,
+          red: "#e8251a",
+          panel: getComputedStyle(document.querySelector(".card"))
+            .backgroundColor,
+        });
+
+        function draw(head = lastHead) {
+          if (!S?.base) return;
+          lastHead = head;
+          const b = S.base,
+            F = b.frames,
+            W = Math.max(F * ppf, cv.parentElement.clientWidth),
+            dpr = devicePixelRatio || 1;
+          if (
+            cv.width !== Math.round(W * dpr) ||
+            cv.height !== Math.round(H * dpr)
+          ) {
+            cv.width = Math.round(W * dpr);
+            cv.height = Math.round(H * dpr);
+            cv.style.width = W + "px";
+            cv.style.height = H + "px";
+          }
+          const g = cv.getContext("2d"),
+            c = colors(),
+            sx = cv.parentElement.scrollLeft;
+          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          g.clearRect(0, 0, W, H);
+          const cur = curves();
+          for (let t = 0; t < S.T; t++) {
+            // columns and phoneme strip
+            const x0 = b.starts[t] * ppf,
+              w = b.dur[t] * ppf,
+              x1 = x0 + w;
+            if (t % 2 && w) {
+              g.fillStyle = c.line;
+              g.globalAlpha = 0.25;
+              g.fillRect(x0, 0, w, H);
+              g.globalAlpha = 1;
+            }
+            if (t === hoverT && w) {
+              g.fillStyle = c.red;
+              g.globalAlpha = 0.08;
+              g.fillRect(x0, 0, w, H);
+              g.globalAlpha = 1;
+            }
+            if (!w) {
+              // a pause the model dropped: a small tick, Alt-drag here to open it
+              if (MI.isPause[S.ids[t]] && t > 0 && t < S.T - 1) {
+                g.fillStyle = c.mute;
+                g.fillRect(x0 - 1, STRIP[0], 2, 6);
+              }
+              continue;
+            }
+            g.strokeStyle = c.line;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(x1 + 0.5, STRIP[0]);
+            g.lineTo(x1 + 0.5, STRIP[1]);
+            g.stroke();
+            if (!isNaN(S.durOv[t])) {
+              g.fillStyle = c.red;
+              g.fillRect(x0, STRIP[1] - 3, w, 3);
+            }
+            const lab = label(S.syms[t], S.stress[t]);
+            g.font = '13px "JetBrains Mono", monospace';
+            g.textAlign = "center";
+            if (g.measureText(lab).width + 4 <= w) {
+              g.fillStyle = S.syms[t] === "<unk>" ? c.red : c.ink;
+              g.fillText(lab, (x0 + x1) / 2, STRIP[0] + 26);
+            }
+            if (S.semi[t] && w > 24) {
+              g.fillStyle = c.red;
+              g.font = "11px Inter, sans-serif";
+              g.fillText(
+                (S.semi[t] > 0 ? "+" : "") + S.semi[t].toFixed(1),
+                (x0 + x1) / 2,
+                PITCH[0] + 10,
+              );
+            }
+          }
+          // pitch grid
+          g.font = "11px Inter, sans-serif";
+          g.textAlign = "left";
+          for (const hz of [50, 75, 100, 150, 200, 300, 400, 600]) {
+            if (hz < S.scale.hzLo || hz > S.scale.hzHi) continue;
+            const y = hzToY(hz);
+            g.strokeStyle = c.line;
+            g.globalAlpha = 0.7;
+            g.beginPath();
+            g.moveTo(0, y + 0.5);
+            g.lineTo(W, y + 0.5);
+            g.stroke();
+            g.globalAlpha = 1;
+            g.fillStyle = c.mute;
+            g.fillText(hz + " Hz", 4 + sx, y - 3);
+          }
+          // predicted pitch (voiced frames)
+          const line = (value, on, color, width, dash) => {
+            g.strokeStyle = color;
+            g.lineWidth = width;
+            g.setLineDash(dash || []);
+            g.beginPath();
+            let open = false;
+            for (let f = 0; f < F; f++) {
+              if (!on(f)) {
+                open = false;
+                continue;
+              }
+              const x = (f + 0.5) * ppf,
+                y = hzToY(
+                  Math.min(Math.max(value(f), S.scale.hzLo), S.scale.hzHi),
+                );
+              open ? g.lineTo(x, y) : g.moveTo(x, y);
+              open = true;
+            }
+            g.stroke();
+            g.setLineDash([]);
+            g.lineWidth = 1;
+          };
+          line(
+            (f) => REF * Math.exp(b.logF0[f]),
+            (f) => b.vlog[f] > 0,
+            c.mute,
+            1.5,
+          );
+          line(
+            (f) => cur.heard[f],
+            (f) => cur.voicing[f] < 0.5,
+            c.red,
+            1.2,
+            [3, 4],
+          );
+          line(
+            (f) => cur.heard[f],
+            (f) => cur.voicing[f] >= 0.5,
+            c.red,
+            2.5,
+          );
+          // voicing lane
+          g.fillStyle = c.mute;
+          g.fillText("voiced", 4 + sx, VOICE[0] - 2);
+          for (let f = 0; f < F; f++) {
+            const v = cur.voicing[f];
+            if (v <= 0) continue;
+            g.fillStyle = isNaN(S.voiceEdit[f]) ? c.ink : c.red;
+            g.globalAlpha = 0.25 + 0.55 * Math.min(v, 1);
+            g.fillRect(
+              f * ppf,
+              VOICE[0],
+              Math.max(ppf, 1),
+              VOICE[1] - VOICE[0],
+            );
+            g.globalAlpha = 1;
+          }
+          // energy lane
+          g.fillStyle = c.teal;
+          g.globalAlpha = 0.4;
+          g.beginPath();
+          g.moveTo(0, ENER[1]);
+          for (let f = 0; f < F; f++)
+            g.lineTo((f + 0.5) * ppf, eToY(cur.energy[f]));
+          g.lineTo(F * ppf, ENER[1]);
+          g.closePath();
+          g.fill();
+          g.globalAlpha = 1;
+          g.fillStyle = c.mute;
+          g.fillText("energy", 4 + sx, ENER[0] + 10);
+          g.strokeStyle = c.line;
+          g.beginPath();
+          for (const y of [VOICE[0] - 5.5, ENER[0] - 6.5, STRIP[0] - 4.5]) {
+            g.moveTo(0, y);
+            g.lineTo(W, y);
+          }
+          g.stroke();
+          if (hoverT >= 0 && !drag && S.base.dur[hoverT]) {
+            // tooltip
+            const t = hoverT,
+              d = b.dur[t],
+              s0 = b.starts[t],
+              sec = HOP / SR;
+            let hz = 0,
+              v = 0;
+            for (let f = s0; f < s0 + d; f++)
+              if (cur.voicing[f] >= 0.5) {
+                hz += Math.log(cur.heard[f]);
+                v++;
+              }
+            const tip =
+              `${label(S.syms[t], S.stress[t])} · ${(s0 * sec).toFixed(3)}–${((s0 + d) * sec).toFixed(3)} s · ${d} fr (${(d * sec * 1000).toFixed(0)} ms)` +
+              (v ? ` · ${Math.exp(hz / v).toFixed(0)} Hz` : " · unvoiced");
+            g.font = "12px Inter, sans-serif";
+            const tw = g.measureText(tip).width + 14,
+              tx = Math.min(
+                Math.max(s0 * ppf, sx + 4),
+                sx + cv.parentElement.clientWidth - tw - 4,
+              );
+            g.fillStyle = c.ink;
+            g.globalAlpha = 0.9;
+            g.fillRect(tx, PITCH[1] - 24, tw, 22);
+            g.globalAlpha = 1;
+            g.fillStyle = c.panel;
+            g.textAlign = "left";
+            g.fillText(tip, tx + 7, PITCH[1] - 9);
+          }
+          if (head != null) {
+            const x = head * F * ppf;
+            g.strokeStyle = c.ink;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(x, 0);
+            g.lineTo(x, H);
+            g.stroke();
+            g.lineWidth = 1;
+          }
+        }
+        $("scroller").addEventListener("scroll", () => draw());
+        const ro = new ResizeObserver(() => draw());
+        ro.observe($("scroller"));
+        function fitTimeline() {
+          // zoom so the whole sentence fits the editor's width
+          if (!S?.base) return;
+          ppf = Math.max(
+            0.5,
+            Math.min(
+              +$("zoom").max,
+              ($("scroller").clientWidth - 2) / S.base.frames,
+            ),
+          );
+          $("zoom").value = ppf;
+          $("scroller").scrollLeft = 0;
+          draw();
+        }
+        $("zoom").oninput = (e) => {
+          ppf = +e.target.value;
+          draw();
+        };
+
+        /* ================= interactions ================= */
+        const setMode = (m) => {
+          mode = m;
+          $("mShift").setAttribute("aria-pressed", m === "shift");
+          $("mDraw").setAttribute("aria-pressed", m === "draw");
+        };
+        $("mShift").onclick = () => setMode("shift");
+        $("mDraw").onclick = () => setMode("draw");
+        const pos = (e) => {
+          const r = cv.getBoundingClientRect();
+          return { x: e.clientX - r.left, y: e.clientY - r.top };
+        };
+        const frameAt = (x) =>
+          Math.min(S.base.frames - 1, Math.max(0, Math.floor(x / ppf)));
+        const group = (t, shiftKey) =>
+          shiftKey && S.word[t] >= 0
+            ? S.word
+                .map((w, i) => (w === S.word[t] ? i : -1))
+                .filter((i) => i >= 0)
+            : [t];
+        const semiPerPx = () =>
+          (12 * Math.log2(S.scale.hzHi / S.scale.hzLo)) / (PITCH[1] - PITCH[0]);
+        function edgeAt(x, alt) {
+          // token whose right edge is under x; Alt prefers a dropped pause at that boundary
+          let best = -1;
+          for (let t = 0; t < S.T; t++) {
+            if (Math.abs((S.base.starts[t] + S.base.dur[t]) * ppf - x) > 5)
+              continue;
+            const pause =
+              !S.base.dur[t] && MI.isPause[S.ids[t]] && t > 0 && t < S.T - 1;
+            if (alt ? pause : S.base.dur[t] > 0) {
+              best = t;
+              if (!alt) break;
+            }
+          }
+          return best;
+        }
+        const lane = (y) =>
+          y >= STRIP[0] - 4
+            ? "strip"
+            : y >= ENER[0] - 6
+              ? "energy"
+              : y >= VOICE[0] - 5
+                ? "voice"
+                : "pitch";
+        function paint(arr, x0, v0, x1, v1, logInterp) {
+          // fill frames between two pointer positions
+          const fa = frameAt(x0),
+            fb = frameAt(x1),
+            lo = Math.min(fa, fb),
+            hi = Math.max(fa, fb);
+          for (let f = lo; f <= hi; f++) {
+            const u = fa === fb ? 1 : (f - fa) / (fb - fa);
+            arr[f] = logInterp
+              ? Math.exp(Math.log(v0) + (Math.log(v1) - Math.log(v0)) * u)
+              : v0 + (v1 - v0) * u;
+          }
+        }
+        function previewDuration(snap, t, nd) {
+          // live stretch while dragging; the real prediction comes on release
+          const dur = snap.base.dur.slice();
+          dur[t] = nd;
+          const starts = startsOf(dur),
+            args = [snap.base.starts, snap.base.dur, starts, dur];
+          S.base = {
+            ...snap.base,
+            dur,
+            starts,
+            frames: starts.at(-1) + dur.at(-1),
+            logF0: retime(snap.base.logF0, ...args),
+            vlog: retime(snap.base.vlog, ...args),
+            energy: retime(snap.base.energy, ...args),
+          };
+          S.drawnP = retime(snap.drawnP, ...args);
+          S.drawnE = retime(snap.drawnE, ...args);
+          S.voiceEdit = retime(snap.voiceEdit, ...args);
+        }
+
+        cv.addEventListener("pointermove", (e) => {
+          if (!S?.base) return;
+          const p = pos(e);
+          if (!drag) {
+            const l = lane(p.y),
+              edge = l === "strip" ? edgeAt(p.x, e.altKey) : -1;
+            cv.style.cursor =
+              edge >= 0
+                ? "col-resize"
+                : l === "voice"
+                  ? "pointer"
+                  : mode === "draw" && l !== "strip"
+                    ? "crosshair"
+                    : "ns-resize";
+            const t = tokenAtFrame(p.x / ppf);
+            if (t !== hoverT) {
+              hoverT = t;
+              draw();
+            }
+            return;
+          }
+          if (drag.kind === "time") {
+            const nd = Math.max(
+              drag.min,
+              Math.round(drag.d0 + (p.x - drag.x0) / ppf),
+            );
+            if (nd !== drag.nd) {
+              drag.nd = nd;
+              previewDuration(drag.snap, drag.t, nd);
+              draw();
+            }
+            setStatus(
+              `${label(S.syms[drag.t], S.stress[drag.t])}: ${nd} frames (${(((nd * HOP) / SR) * 1000).toFixed(0)} ms)`,
+              "busy",
+            );
+          } else if (drag.kind === "shift") {
+            const ds = Math.round((drag.y0 - p.y) * semiPerPx() * 2) / 2;
+            for (const t of drag.toks) S.semi[t] = drag.s0[t] + ds;
+            draw();
+          } else if (drag.kind === "energy") {
+            const de = ((drag.y0 - p.y) / (ENER[1] - ENER[0])) * 4;
+            for (const t of drag.toks)
+              S.eoff[t] = Math.round((drag.e0[t] + de) * 20) / 20;
+            draw();
+          } else if (drag.kind === "drawP") {
+            const hz = yToHz(p.y);
+            paint(S.drawnP, drag.lx, drag.lv, p.x, hz, true);
+            drag.lx = p.x;
+            drag.lv = hz;
+            draw();
+          } else if (drag.kind === "drawE") {
+            const v = yToE(p.y);
+            paint(S.drawnE, drag.lx, drag.lv, p.x, v, false);
+            drag.lx = p.x;
+            drag.lv = v;
+            draw();
+          } else if (drag.kind === "voice") {
+            paint(S.voiceEdit, drag.lx, drag.v, p.x, drag.v, false);
+            drag.lx = p.x;
+            draw();
+          }
+        });
+        cv.addEventListener("pointerdown", (e) => {
+          if (!S?.base) return;
+          cv.setPointerCapture(e.pointerId);
+          const p = pos(e),
+            l = lane(p.y),
+            f = frameAt(p.x),
+            t = tokenAtFrame(p.x / ppf),
+            toks = group(t, e.shiftKey);
+          if (l === "strip") {
+            const edge = edgeAt(p.x, e.altKey);
+            if (edge >= 0)
+              drag = {
+                kind: "time",
+                t: edge,
+                x0: p.x,
+                d0: S.base.dur[edge],
+                nd: S.base.dur[edge],
+                min: MI.isPause[S.ids[edge]] ? 0 : 1,
+                snap: {
+                  base: S.base,
+                  drawnP: S.drawnP,
+                  drawnE: S.drawnE,
+                  voiceEdit: S.voiceEdit,
+                },
+              };
+          } else if (l === "voice") {
+            const now = curves().voicing[f] >= 0.5 ? 0 : 1; // flip what is under the pointer, then paint that across the drag
+            S.voiceEdit[f] = now;
+            drag = { kind: "voice", lx: p.x, v: now };
+            draw();
+          } else if (l === "energy") {
+            if (mode === "draw") {
+              const v = yToE(p.y);
+              S.drawnE[f] = v;
+              drag = { kind: "drawE", lx: p.x, lv: v };
+              draw();
+            } else
+              drag = {
+                kind: "energy",
+                toks,
+                y0: p.y,
+                e0: Float32Array.from(S.eoff),
+              };
+          } else {
+            if (mode === "draw") {
+              const hz = yToHz(p.y);
+              S.drawnP[f] = hz;
+              drag = { kind: "drawP", lx: p.x, lv: hz };
+              draw();
+            } else
+              drag = {
+                kind: "shift",
+                toks,
+                y0: p.y,
+                s0: Float32Array.from(S.semi),
+              };
+          }
+        });
+        const endDrag = async () => {
+          if (!drag) return;
+          const d = drag;
+          drag = null;
+          if (d.kind === "time") {
+            // put the real (pre-drag) state back: predict() remaps the frame edits from it
+            Object.assign(S, {
+              base: d.snap.base,
+              drawnP: d.snap.drawnP,
+              drawnE: d.snap.drawnE,
+              voiceEdit: d.snap.voiceEdit,
+            });
+            if (d.nd === d.d0) {
+              draw();
+              setStatus("Ready", "ok");
+              return;
+            }
+            S.durOv[d.t] = d.nd;
+            await retimeThenRender();
+            return;
+          }
+          scheduleRender();
+        };
+        cv.addEventListener("pointerup", endDrag);
+        cv.addEventListener("pointercancel", endDrag);
+        cv.addEventListener("pointerleave", () => {
+          if (!drag && hoverT !== -1) {
+            hoverT = -1;
+            draw();
+          }
+        });
+        cv.addEventListener("dblclick", async (e) => {
+          // clear every edit on that phoneme
+          if (!S?.base) return;
+          const t = tokenAtFrame(pos(e).x / ppf),
+            s0 = S.base.starts[t];
+          S.semi[t] = 0;
+          S.eoff[t] = 0;
+          for (let f = s0; f < s0 + S.base.dur[t]; f++) {
+            S.drawnP[f] = NaN;
+            S.drawnE[f] = NaN;
+            S.voiceEdit[f] = NaN;
+          }
+          if (!isNaN(S.durOv[t])) {
+            S.durOv[t] = NaN;
+            await retimeThenRender();
+          } else scheduleRender();
+        });
+
+        /* global controls */
+        const fmt = {
+          speed: (v) => (+v).toFixed(2) + "×",
+          shift: (v) => (v > 0 ? "+" : "") + v + " st",
+          range: (v) => Math.round(v * 100) + "%",
+          egain: (v) => (+v).toFixed(2),
+        };
+        for (const id of Object.keys(fmt)) {
+          $(id).oninput = (e) => {
+            $(id + "V").textContent = fmt[id](e.target.value);
+            if (S?.base && id !== "speed") draw();
+          };
+          $(id).onchange = () => {
+            if (!S?.base) return;
+            id === "speed" ? retimeThenRender() : scheduleRender();
+          };
+        }
+        $("voice").onchange = () => {
+          try {
+            localStorage.setItem("tv-voice", $("voice").value);
+          } catch {}
+          if (S?.base) {
+            S.scale = null;
+            retimeThenRender();
+          }
+        };
+        $("resetPitch").onclick = () => {
+          if (!S?.base) return;
+          S.semi.fill(0);
+          S.eoff.fill(0);
+          S.drawnP.fill(NaN);
+          S.drawnE.fill(NaN);
+          S.voiceEdit.fill(NaN);
+          for (const [id, v] of [
+            ["shift", 0],
+            ["range", 1],
+            ["egain", 0],
+          ]) {
+            $(id).value = v;
+            $(id + "V").textContent = fmt[id](v);
+          }
+          scheduleRender();
+        };
+        $("resetTime").onclick = () => {
+          if (!S?.base) return;
+          S.durOv.fill(NaN);
+          $("speed").value = 1;
+          $("speedV").textContent = "1.00×";
+          retimeThenRender();
+        };
+      }
+    </script>
+  </body>
+</html>
