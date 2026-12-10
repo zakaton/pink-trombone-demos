@@ -8,7 +8,7 @@ Unchanged upstream files: `dizione/` (the phonemizer port) and `text.js`.
 
 Modified file: `tiny-voca-edit.js` is upstream `js/tiny-voca.js` unchanged, with an appended,
 clearly marked section ("EDITING EXTENSIONS") that adds `EditableTinyVoca` (`predict` and
-`render`) and `applyGlobal`.
+`render`, including source-level voicing edits) and `applyGlobal`.
 
 New files: `index.html`, `worker.js`, `serve.py`, `tests/`, `README.md`, this notice.
 

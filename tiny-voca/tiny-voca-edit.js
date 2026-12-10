@@ -574,8 +574,13 @@ export class EditableTinyVoca extends TinyVoca {
   }
 
   /** pitch: log(F0 / pitch_reference_hz) seen by the acoustic stack; oscillator: same units, drives the pulses;
-   *  voicing: 0..1 per frame (the model was trained on 0 and 1); energy: model units. */
-  render(ids, stress, { voice = 0, durations, pitch, oscillator = pitch, voicing, energy, seed = 0, noise = null }) {
+   *  voicing: 0..1 per frame (the model was trained on 0 and 1); energy: model units.
+   *  voicedRef: the model's own voicing (0/1). When given, voicing edits also act on the source, because the
+   *  voicing input alone is only a hint the network largely ignores:
+   *    voiced frame turned down -> the harmonic (vocal-tract) filter is fed noise instead of pulses: a whisper;
+   *    unvoiced frame turned up -> the harmonic gain is raised towards the utterance's typical voiced level: a buzz.
+   *  Frames whose voicing matches voicedRef are untouched, so with no edits the audio is exactly synthesize()'s. */
+  render(ids, stress, { voice = 0, durations, pitch, oscillator = pitch, voicing, energy, seed = 0, noise = null, voicedRef = null }) {
     const c = this.config;
     voice = this._voiceIndex(voice);
     let frames = 0;
@@ -593,17 +598,46 @@ export class EditableTinyVoca extends TinyVoca {
       told.set([clamp(pitch[t], -2, 1.5), voicing[t], clamp(energy[t], -4.5, 3)], 3 * t);
       f0[t] = clamp(c.pitch_reference_hz * Math.exp(oscillator[t]), c.f0_min, c.f0_max);
     }
+    let gate = null, force = null;
+    if (voicedRef) {
+      for (let t = 0; t < frames; t++) {
+        if (voicedRef[t] >= 0.5 && voicing[t] < 1) (gate ||= new Float32Array(frames).fill(1))[t] = Math.max(0, voicing[t]);
+        else if (voicedRef[t] < 0.5 && voicing[t] > 0) (force ||= new Float32Array(frames))[t] = Math.min(1, voicing[t]);
+      }
+    }
     const acoustic = transformer(add(linear(told, frames, this.prosodyProjection), melody), frames, this.acousticStack, c.heads);
-    const audio = this._vocode(acoustic, f0, frames, seed, noise);
+    const audio = this._vocode(acoustic, f0, frames, seed, noise, gate, force, voicedRef);
     lent = [];
     spare = new Map();
     return { audio, f0 };
   }
 
-  _vocode(acoustic, f0, frames, seed, noise) {
+  _vocode(acoustic, f0, frames, seed, noise, gate = null, force = null, voicedRef = null) {
     const c = this.config, samples = frames * c.hop;
     const h = linear(acoustic, frames, this.harmonic), hw = this.harmonic.shape[0], hSteps = c.hop / c.synth_hop;
-    const voicedPart = filtered(pulseTrain(f0, c.hop, c.sample_rate, c.harmonic_limit), c.synth_fft, c.synth_hop, hSteps * frames + 3, (f, cepstrum) => {
+    const split = c.cep_causal + c.cep_anti;
+    const source = pulseTrain(f0, c.hop, c.sample_rate, c.harmonic_limit);
+    if (gate) { // whisper: crossfade the harmonic filter's excitation from pulses to (unit-power) noise
+      const breath = gaussianNoise(samples, seed + 7919);
+      for (let n = 0; n < samples; n++) {
+        const low = Math.floor(n / c.hop), w = n / c.hop - low, g = gate[low] * (1 - w) + gate[Math.min(low + 1, frames - 1)] * w;
+        source[n] = g * source[n] + (1 - g) * breath[n];
+      }
+    }
+    let lift = null;
+    if (force) { // buzz: raise the harmonic log gain of forced frames to the median of the model's voiced frames
+      const level = new Float64Array(frames), voiced = [];
+      for (let t = 0; t < frames; t++) {
+        let sub = 0; for (let k = 0; k < hSteps; k++) sub += h[t * hw + split + k];
+        level[t] = h[t * hw] * lifter(0) + sub / hSteps;
+        if (voicedRef[t] >= 0.5) voiced.push(level[t]);
+      }
+      voiced.sort((a, b) => a - b);
+      const target = voiced.length ? voiced[voiced.length >> 1] : 0;
+      lift = new Float64Array(frames);
+      for (let t = 0; t < frames; t++) lift[t] = force[t] * Math.max(0, target - level[t]);
+    }
+    const voicedPart = filtered(source, c.synth_fft, c.synth_hop, hSteps * frames + 3, (f, cepstrum) => {
       const sub = Math.min(f, hSteps * frames - 1), here = Math.floor(sub / hSteps), next = Math.min(Math.floor((sub + 1) / hSteps), frames - 1);
       for (let i = 0; i < c.cep_causal; i++) cepstrum[i] = 0.5 * (h[here * hw + i] + h[next * hw + i]) * lifter(i);
       for (let i = 0; i < c.cep_anti; i++) {
@@ -611,6 +645,7 @@ export class EditableTinyVoca extends TinyVoca {
         cepstrum[c.synth_fft - 1 - i] = 0.5 * (h[here * hw + at] + h[next * hw + at]) * lifter(i + 1);
       }
       cepstrum[0] += h[here * hw + c.cep_causal + c.cep_anti + sub % hSteps];
+      if (lift) cepstrum[0] += 0.5 * (lift[here] + lift[next]);
     });
     const g = linear(acoustic, frames, this.noise), gw = this.noise.shape[0], gSteps = c.hop / c.noise_hop;
     const noisePart = filtered(noise || gaussianNoise(samples, seed), c.noise_fft, c.noise_hop, gSteps * frames + 3, (f, cepstrum) => {

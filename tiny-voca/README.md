@@ -11,4 +11,4 @@ http://localhost:8000/?file=tiny-voca-js.gguf (or use "Load a local .gguf").
 
 `tests/test-split.mjs` (run with `node tests/test-split.mjs`) checks that the editor's split of the model
 (`predict` + `render`) gives sample-identical audio to upstream `synthesize()`, using random weights in the
-real shapes.
+real shapes. `tests/test-voicing.mjs` checks the voicing edits (whisper and buzz) and that, without edits, they leave the audio untouched.
