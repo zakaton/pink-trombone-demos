@@ -7,3 +7,4 @@ yarn.lock
 .venv
 fs2_onnx/
 kokoro_onnx/
+.vscode
