@@ -251,6 +251,76 @@
     }
   }
 
+  // "hear phonemes while clicking/dragging" (remembered in this browser)
+  try {
+    $("hearDrag").checked = localStorage.getItem("tts-hear-drag") !== "0";
+  } catch {}
+  $("hearDrag").addEventListener("change", () => {
+    try {
+      localStorage.setItem("tts-hear-drag", $("hearDrag").checked ? "1" : "0");
+    } catch {}
+  });
+  const hearDragOn = () => $("hearDrag").checked;
+  // the typography view uses the same sound: hear(element) holds that phoneme's pose, stop() silences
+  try {
+    $("hearHover").checked = localStorage.getItem("tts-hear-hover") === "1";
+  } catch {}
+  $("hearHover").addEventListener("change", () => {
+    try {
+      localStorage.setItem(
+        "tts-hear-hover",
+        $("hearHover").checked ? "1" : "0",
+      );
+    } catch {}
+    if (!$("hearHover").checked) quiet();
+  });
+  const hoverOn = () => $("hearHover").checked;
+  // silence now, and once more shortly after in case a throttled pose message was still waiting to be sent
+  let quietTimer = 0;
+  const quiet = () => {
+    silence();
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(silence, 70);
+  };
+  const heard = () => clearTimeout(quietTimer); // a new sound cancels the pending second silence
+  window.ttsHear = {
+    hover: hoverOn,
+    quiet,
+    heard,
+    on: hearDragOn,
+    el: (el, abs) => {
+      const i = blocks.findIndex((b) => b.el === el);
+      if (i >= 0) hear(i, abs ?? targets[i], true);
+    },
+    stop: () => silence(),
+  };
+
+  // "hear on hover": sound each block as the mouse moves across it (not while a button is down: dragging does its own sound)
+  let hovered = -1;
+  lane.addEventListener("pointermove", (e) => {
+    if (e.buttons || !hoverOn()) return;
+    const blk = e.target.closest(".blk"),
+      i = blk ? +blk.dataset.i : -1;
+    if (i === hovered) return;
+    hovered = i;
+    if (i >= 0) {
+      heard();
+      hear(i, targets[i], true);
+    } else quiet();
+  });
+  lane.addEventListener("pointerleave", () => {
+    if (hovered >= 0) {
+      hovered = -1;
+      if (hoverOn()) quiet();
+    }
+  });
+  lane.addEventListener("pointerdown", () => {
+    hovered = -1;
+  });
+  lane.addEventListener("pointerup", () => {
+    hovered = -1;
+  });
+
   // Drag handles: diamond = transition time, right edge = hold, body (vertical) = intensity.
   lane.addEventListener("pointerdown", (e) => {
     const blk = e.target.closest(".blk");
@@ -273,6 +343,8 @@
     selIdx = i;
     schedule();
     lane.setPointerCapture(e.pointerId);
+    const listening = hearDragOn(); // hold the phoneme's sound for as long as the block is pressed
+    if (listening) hear(i, targets[i], true);
     const move = (ev) => {
       const dt = ((ev.clientX - x0) / p) * sp,
         r = (v) => Math.round(v * 100) / 100;
@@ -291,10 +363,12 @@
           0,
           1,
         );
+      if (listening) hear(i, targets[i], true);
     };
     const up = () => {
       lane.removeEventListener("pointermove", move);
       lane.removeEventListener("pointerup", up);
+      if (listening) silence();
     };
     lane.addEventListener("pointermove", move);
     lane.addEventListener("pointerup", up);
@@ -376,8 +450,10 @@
     (m) => send({ to: recipients("pink-trombone"), type: "message", ...m }),
     30,
   );
-  function hear(i, abs) {
-    if (!$("hearPitch").checked || !blocks[i]?.el.mainKeyframe) return;
+  function hear(i, abs, always) {
+    // always: for the "hear phonemes" option, which doesn't depend on the pitch option
+    if ((!always && !$("hearPitch").checked) || !blocks[i]?.el.mainKeyframe)
+      return;
     const pose = {};
     let tract = initialTractLength;
     for (let j = 0; j <= i; j++) {
@@ -520,6 +596,22 @@
     )
       e.target.blur();
   });
+  // Pressing on a phoneme, a word, a pitch dot or a letter takes focus off whatever text box, button or menu had it, so the
+  // space bar then plays instead of typing into it. (The lanes cancel the default mouse action, which would normally do this.)
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!e.target.closest("#lane, #pitchLane, #wordsRow, #typoStage")) return;
+      const a = document.activeElement;
+      if (
+        a &&
+        a !== document.body &&
+        a.matches("input,textarea,select,button,[contenteditable]")
+      )
+        a.blur();
+    },
+    true,
+  );
   document.addEventListener("input", schedule, true); // any edit (text, speed, substitutions, handles) re-lays out the timeline
   schedule();
 })();

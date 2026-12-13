@@ -385,6 +385,9 @@ const phonemeToMorphTargets = {
   ɒ: {
     viseme_aa: 0.7,
   },
+  a: {
+    viseme_aa: 0.7,
+  },
   oʊ: {},
   ʊ: {
     mouthOpen: 0.29,

@@ -1,0 +1,434 @@
+[
+  {
+    "inputType": "button",
+    "index": 12,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 2
+    },
+    "isRelative": true,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 13,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": -2
+    },
+    "isRelative": true,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 15,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": true,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 14,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": -1
+    },
+    "isRelative": true,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 0,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 15,
+      "max": 48
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 1,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 15,
+      "max": 53
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 2,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 15,
+      "max": 58
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 3,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 15,
+      "max": 63
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 17,
+    "type": "frequency",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 15,
+      "max": 68
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 0,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "hey",
+    "phoneme": "e",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 1,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "hey",
+    "phoneme": "e",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 2,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "hey",
+    "phoneme": "e",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 3,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "hey",
+    "phoneme": "e",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 17,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "e",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 7,
+    "type": "frontConstriction.diameter",
+    "inputRange": {
+      "min": 1,
+      "max": 0
+    },
+    "outputRange": {
+      "min": -1.6,
+      "max": 1.8
+    },
+    "isRelative": false,
+    "ignore": true,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "thumbstick.angle",
+    "index": 0,
+    "type": "tongue.index",
+    "inputRange": {
+      "min": 170,
+      "max": 80
+    },
+    "outputRange": {
+      "min": 12,
+      "max": 29
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "thumbstick.magnitude",
+    "index": 0,
+    "type": "tongue.diameter",
+    "inputRange": {
+      "min": 1,
+      "max": 0
+    },
+    "outputRange": {
+      "min": 1.7,
+      "max": 4.5
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 7,
+    "type": "intensity",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "thumbstick.angle",
+    "index": 1,
+    "type": "frontConstriction.index",
+    "inputRange": {
+      "min": 160,
+      "max": 70
+    },
+    "outputRange": {
+      "min": 20,
+      "max": 44
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "thumbstick.magnitude",
+    "index": 1,
+    "type": "frontConstriction.diameter",
+    "inputRange": {
+      "min": 1,
+      "max": 0
+    },
+    "outputRange": {
+      "min": -1.6,
+      "max": 3
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 4,
+    "type": "backConstriction.diameter",
+    "inputRange": {
+      "min": 1,
+      "max": 0
+    },
+    "outputRange": {
+      "min": -1.6,
+      "max": 3
+    },
+    "isRelative": false,
+    "ignore": true,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 6,
+    "type": "voiceness",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0.9,
+      "max": 0.1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 4,
+    "type": "voiceness",
+    "inputRange": {
+      "min": 1,
+      "max": 0
+    },
+    "outputRange": {
+      "min": 0.1,
+      "max": 0.9
+    },
+    "isRelative": false,
+    "ignore": true,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  },
+  {
+    "inputType": "button",
+    "index": 5,
+    "type": "intensity",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": false
+  }
+]

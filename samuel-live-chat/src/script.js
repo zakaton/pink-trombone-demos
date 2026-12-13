@@ -623,9 +623,9 @@ async function start() {
     // Raw microphone: no echo cancellation, noise suppression, auto gain or voice isolation (they'd mute quiet sounds)
     const audio = {
       echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
+      // noiseSuppression: false,
+      // autoGainControl: false,
+      // voiceIsolation: false,
       channelCount: 1,
     };
     if ($("micDevice").value) audio.deviceId = { exact: $("micDevice").value };

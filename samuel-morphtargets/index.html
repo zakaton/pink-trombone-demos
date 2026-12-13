@@ -39,7 +39,7 @@
       }
       #panel {
         overflow-y: auto;
-        padding: 0 12px 24px;
+        padding: 0 12px 24px 12px;
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -137,9 +137,43 @@
         position: absolute;
         inset: 0;
       }
+      /* classic always-visible scrollbars: they take their own space instead of overlaying (and expanding over) the buttons */
+      @supports not selector(::-webkit-scrollbar) {
+        #panel,
+        #tlist,
+        #sliders {
+          scrollbar-width: thin;
+          scrollbar-color: #4a3f5c transparent;
+        }
+      }
+      #panel::-webkit-scrollbar,
+      #tlist::-webkit-scrollbar,
+      #sliders::-webkit-scrollbar {
+        width: 12px;
+      }
+      #panel::-webkit-scrollbar-track,
+      #tlist::-webkit-scrollbar-track,
+      #sliders::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      #panel::-webkit-scrollbar-thumb,
+      #tlist::-webkit-scrollbar-thumb,
+      #sliders::-webkit-scrollbar-thumb {
+        background: #4a3f5c;
+        border-radius: 6px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+      }
+      #panel::-webkit-scrollbar-thumb:hover,
+      #tlist::-webkit-scrollbar-thumb:hover,
+      #sliders::-webkit-scrollbar-thumb:hover {
+        background: #6b5b85;
+        background-clip: padding-box;
+      }
       #tlist {
         max-height: 170px;
         overflow-y: auto;
+        padding-right: 14px;
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 1px 8px;
@@ -149,6 +183,26 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        flex: 1;
+        min-width: 0;
+      }
+      #tlist .trow {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+      .pv {
+        padding: 0 6px;
+        line-height: 1.5;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .pv.on {
+        background: var(--hot);
+        border-color: var(--hot);
+        color: #2a0f1a;
       }
       .map {
         display: flex;
@@ -178,6 +232,21 @@
       .map .dot.ok {
         background: #8fe3a0;
       }
+      .map.muted .name {
+        text-decoration: line-through;
+        opacity: 0.5;
+      }
+      .map.muted .dot {
+        opacity: 0.4;
+      }
+      .map label.mute {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        color: var(--mute);
+        font-size: 11px;
+        cursor: pointer;
+      }
       .map .name {
         flex: 1;
         overflow: hidden;
@@ -200,10 +269,11 @@
         margin-top: 8px;
         max-height: 44vh;
         overflow-y: auto;
+        padding-right: 14px;
       }
       .slider {
         display: grid;
-        grid-template-columns: 130px 1fr 62px;
+        grid-template-columns: 116px minmax(48px, 1fr) 62px 28px 28px;
         align-items: center;
         gap: 6px;
         margin: 1px 0;
@@ -212,6 +282,14 @@
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+      }
+      .slider input[type="range"] {
+        min-width: 0;
+        width: 100%;
+      }
+      .slider .pv {
+        padding: 0;
+        width: 28px;
       }
       #inputInfo {
         font-variant-numeric: tabular-nums;
@@ -286,6 +364,12 @@
           <button id="tMouth" title="mouth, jaw, viseme and tongue targets">
             mouth &amp; jaw
           </button>
+          <button
+            id="tMediaPipe"
+            title="only the targets the webcam face tracking (MediaPipe) can control: the ARKit expressions such as jawOpen, mouthSmileLeft, eyeBlinkLeft"
+          >
+            MediaPipe
+          </button>
           <button id="tAll">all</button>
           <button id="tNone">none</button>
           <span id="tCount" class="mute"></span>
@@ -309,6 +393,10 @@
         <h2>Selected map</h2>
         <div class="row">
           <input id="mapName" style="flex: 1; min-width: 100px" />
+          <label
+            title="mute: this map is ignored when blending (test mode and follow); it can still be selected and edited"
+            ><input type="checkbox" id="mapMute" /> mute</label
+          >
           <button id="mapPlay" title="play its sound on Pink Trombone">
             ▶ sound
           </button>
@@ -329,6 +417,108 @@
           >
         </div>
         <div id="sliders"></div>
+      </section>
+
+      <section class="card" id="camCard">
+        <h2>Set the sliders with your webcam</h2>
+        <p class="hint">
+          Instead of dragging every slider, make the face you want in front of
+          your webcam. Google's
+          <a
+            href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"
+            target="_blank"
+            >MediaPipe</a
+          >
+          face tracking (it runs in your browser, nothing is uploaded) scores
+          about 50 expressions such as <code>jawOpen</code> or
+          <code>mouthSmileLeft</code>; every morph target with one of those
+          names follows your face, and the avatar moves live. Then capture the
+          pose into the selected map. Targets without a webcam equivalent (such
+          as the visemes) keep their sliders.
+        </p>
+        <div class="row">
+          <select id="cam" title="camera">
+            <option value="">default camera</option>
+          </select>
+          <button id="camStart">start webcam</button>
+          <label
+            title="the avatar acts like your reflection: your left side drives the avatar's right"
+            ><input type="checkbox" id="camMirror" checked /> mirror (swap left
+            and right)</label
+          >
+        </div>
+        <div class="set">
+          <span>smoothing</span
+          ><input
+            id="camSmooth"
+            type="range"
+            min="0"
+            max="0.9"
+            step="0.05"
+            value="0.3"
+          /><b id="vCamSmooth"></b>
+        </div>
+        <div class="set">
+          <span>exaggerate</span
+          ><input
+            id="camGain"
+            type="range"
+            min="0.5"
+            max="3"
+            step="0.1"
+            value="1"
+          /><b id="vCamGain"></b>
+        </div>
+        <div class="row">
+          <label
+            title="turn the avatar's head (and a little of the neck) with your own head"
+            ><input type="checkbox" id="camHead" /> rotate the head</label
+          >
+          <button
+            id="camRecenter"
+            title="treat the way you are facing now as straight ahead"
+            disabled
+          >
+            recenter
+          </button>
+          <span
+            id="camHeadInfo"
+            class="mute"
+            style="font-variant-numeric: tabular-nums"
+          ></span>
+        </div>
+        <div class="set">
+          <span>head rotation</span
+          ><input
+            id="camHeadGain"
+            type="range"
+            min="0.2"
+            max="2"
+            step="0.1"
+            value="1"
+          /><b id="vCamHeadGain"></b>
+        </div>
+        <div class="row">
+          <button id="camCapture" disabled>
+            Capture this pose into the selected map
+          </button>
+          <button id="camCaptureIn" disabled>…in 3 seconds</button>
+          <span id="camState" class="mute"></span>
+        </div>
+        <video
+          id="camVideo"
+          playsinline
+          muted
+          style="
+            display: none;
+            width: 220px;
+            max-width: 100%;
+            border-radius: 8px;
+            background: #000;
+            margin-top: 8px;
+          "
+        ></video>
+        <p id="camInfo" class="hint"></p>
       </section>
 
       <section class="card">
@@ -360,8 +550,44 @@
         </div>
       </section>
 
+      <section class="card" id="srcCard">
+        <h2>Set the input from another page</h2>
+        <p class="hint" style="margin-top: 0">
+          Instead of recording your voice, take the articulation (tongue, front
+          constriction, lip) from another page and use it as the selected map's
+          input: move the tongue on <b>Pink Trombone</b> and ask for its pose,
+          or play something on <b>/samuel</b>, <b>/timeline</b> or
+          <b>/tts-timeline</b> (with "also drive avatar" ticked there) and use
+          the pose that is shown when you stop on the sound you want.
+        </p>
+        <div class="row">
+          <button
+            id="srcAsk"
+            title="asks the Pink Trombone page for its current tongue, front constriction and lip"
+          >
+            ask Pink Trombone
+          </button>
+          <button id="srcUse" disabled>
+            Use this pose as the selected map's input
+          </button>
+          <label
+            title="while this is ticked, every pose that arrives while something sounds replaces the selected map's input. Untick it to keep what you have"
+            ><input type="checkbox" id="srcLive" /> update the selected map
+            live</label
+          >
+        </div>
+        <div class="row">
+          <span
+            id="srcInfo"
+            class="mute"
+            style="font-variant-numeric: tabular-nums"
+            >Nothing received yet.</span
+          >
+        </div>
+      </section>
+
       <section class="card">
-        <h2>Follow /timeline and /tts-timeline</h2>
+        <h2>Follow /timeline, /tts-timeline and /samuel</h2>
         <div class="row">
           <label
             ><input type="checkbox" id="follow" checked /> the avatar follows
@@ -370,11 +596,12 @@
           <b id="followState" class="mute"></b>
         </div>
         <p class="hint">
-          With "also drive avatar" ticked on those pages, whatever they play on
-          Pink Trombone (scrubbing, playing, hearing a pitch) also moves the
-          face here: the tongue, front constriction and lip they send are
-          blended through your maps, like test mode does. When Pink Trombone is
-          silent, the face relaxes to neutral.
+          With "also drive avatar" ticked on those pages (/timeline,
+          /tts-timeline and /samuel), whatever they play on Pink Trombone
+          (scrubbing, playing, hearing a pitch) also moves the face here: the
+          tongue, front constriction and lip they send are blended through your
+          maps, like test mode does. When Pink Trombone is silent, the face
+          relaxes to neutral.
         </p>
       </section>
 
@@ -410,6 +637,33 @@
           <span>loudness threshold</span
           ><input id="sGate" type="range" min="-70" max="-20" step="1" /><b
             id="vGate"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="frames whose intensity parameter is below this are treated as silence: the morph targets ease back to 0 (at the smoothing rate below). Applies to test mode and to following other pages. 0 = off"
+        >
+          <span>intensity threshold</span
+          ><input id="sMinInt" type="range" min="0" max="1" step="0.01" /><b
+            id="vMinInt"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="how far above the intensity threshold the morph targets are still dampened: at the threshold they are 0, and they grow smoothly to full strength this far above it. 0 = hard cut"
+        >
+          <span>soft edge</span
+          ><input id="sSoft" type="range" min="0" max="0.5" step="0.01" /><b
+            id="vSoft"
+          ></b>
+        </div>
+        <div
+          class="set"
+          title="frames whose voiceness parameter is below this are treated as silence (e.g. breath or noise): the morph targets ease back to 0. Applies to test mode, and to followed pages that send a voiceness. 0 = off"
+        >
+          <span>voiceness threshold</span
+          ><input id="sMinVoice" type="range" min="0" max="1" step="0.01" /><b
+            id="vMinVoice"
           ></b>
         </div>
         <div class="set">

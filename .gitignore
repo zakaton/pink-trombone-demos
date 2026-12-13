@@ -4,3 +4,6 @@ edge-impulse-standalone.wasm
 node_modules
 package.json
 yarn.lock
+.venv
+fs2_onnx/
+kokoro_onnx/

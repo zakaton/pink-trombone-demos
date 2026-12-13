@@ -1,0 +1,236 @@
+[
+  {
+    "inputType": "button",
+    "index": 7,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 0.3
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "r",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 6,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 0.3
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "l",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 4,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "n",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 5,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "m",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 14,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɒ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 13,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ʌ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 15,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "w",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 12,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɪ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 0,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ɛ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 1,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "i",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 2,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "s",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 3,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "ʊ",
+    "isTrigger": true
+  },
+  {
+    "inputType": "button",
+    "index": 17,
+    "type": "phoneme",
+    "inputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "outputRange": {
+      "min": 0,
+      "max": 1
+    },
+    "isRelative": false,
+    "ignore": false,
+    "text": "",
+    "phoneme": "u",
+    "isTrigger": true
+  }
+]

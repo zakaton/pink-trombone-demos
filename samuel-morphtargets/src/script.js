@@ -214,7 +214,55 @@ $("avatarFile").addEventListener("change", () => {
   if (f) loadAvatar(URL.createObjectURL(f));
 });
 
+// Preview: hold a target's eye button to see that morph target alone (1, with every other target at 0); letting go restores the pose.
+// While it is held nothing else (sliders, test mode, webcam, follow) may change the avatar.
+let previewName = null;
+function previewStart(name, button) {
+  if (previewName !== null) return;
+  previewName = name;
+  button?.classList.add("on");
+  for (const n of targetNames)
+    for (const mesh of morphMeshes) {
+      const i = mesh.morphTargetDictionary[n];
+      if (i !== undefined) mesh.morphTargetInfluences[i] = n === name ? 1 : 0;
+    }
+}
+function previewEnd(button) {
+  if (previewName === null) return;
+  previewName = null;
+  button?.classList.remove("on");
+  for (const n of targetNames) setInfluence(n, 0);
+  applyPose(selected()?.targets ?? {});
+}
+function previewButton(name) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pv";
+  b.textContent = "👁";
+  b.title = `hold to preview ${name}: it goes to 1 and every other target to 0`;
+  const end = () => previewEnd(b);
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    b.setPointerCapture?.(e.pointerId);
+    previewStart(name, b);
+  });
+  b.addEventListener("pointerup", end);
+  b.addEventListener("pointercancel", end);
+  b.addEventListener("lostpointercapture", end);
+  b.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+      e.preventDefault();
+      previewStart(name, b);
+    }
+  });
+  b.addEventListener("keyup", (e) => {
+    if (e.key === " " || e.key === "Enter") end();
+  });
+  b.addEventListener("blur", end);
+  return b;
+}
 function setInfluence(name, value) {
+  if (previewName !== null) return;
   for (const mesh of morphMeshes) {
     const i = mesh.morphTargetDictionary[name];
     if (i !== undefined) mesh.morphTargetInfluences[i] = value;
@@ -250,8 +298,11 @@ function renderTargets() {
       countTargets();
     });
     label.append(box, " " + name);
-    label.dataset.name = name.toLowerCase();
-    list.append(label);
+    const row = document.createElement("div");
+    row.className = "trow";
+    row.dataset.name = name.toLowerCase();
+    row.append(label, previewButton(name));
+    list.append(row);
   }
   filterTargets();
   countTargets();
@@ -261,10 +312,12 @@ function filterTargets() {
   for (const l of $("tlist").children)
     l.hidden = q && !l.dataset.name.includes(q);
 }
-const countTargets = () =>
+const countTargets = () => (
+  describeCam(),
   ($("tCount").textContent = targetNames.length
     ? `${config.targets.filter((n) => targetNames.includes(n)).length} of ${targetNames.length} in use`
-    : "waiting for the avatar");
+    : "waiting for the avatar")
+);
 function useTargets(names) {
   for (const n of config.targets) if (!names.includes(n)) setInfluence(n, 0);
   config.targets = names;
@@ -277,6 +330,9 @@ $("tFilter").addEventListener("input", filterTargets);
 $("tMouth").addEventListener("click", () =>
   useTargets(presetTargets(/mouth|jaw|viseme|tongue/i)),
 );
+$("tMediaPipe").addEventListener("click", () =>
+  useTargets(targetNames.filter((n) => ARKIT.has(n))),
+); // ARKIT: the names MediaPipe scores (defined with the webcam code)
 $("tAll").addEventListener("click", () => useTargets([...targetNames]));
 $("tNone").addEventListener("click", () => useTargets([]));
 
@@ -291,7 +347,10 @@ function renderMaps() {
       dot = document.createElement("span"),
       name = document.createElement("span"),
       bar = document.createElement("div");
-    row.className = "map" + (map.id === selectedId ? " sel" : "");
+    row.className =
+      "map" +
+      (map.id === selectedId ? " sel" : "") +
+      (map.muted ? " muted" : "");
     dot.className = "dot" + (map.input ? " ok" : "");
     name.className = "name";
     name.textContent = map.name;
@@ -312,7 +371,16 @@ function renderMaps() {
       e.stopPropagation();
       deleteMap(map);
     });
-    row.append(dot, name, play, del, bar);
+    const mute = document.createElement("label"),
+      box2 = document.createElement("input");
+    mute.className = "mute";
+    mute.title = "mute: ignore this map when blending (test mode and follow)";
+    box2.type = "checkbox";
+    box2.checked = Boolean(map.muted);
+    mute.addEventListener("click", (e) => e.stopPropagation());
+    box2.addEventListener("change", () => setMuted(map, box2.checked));
+    mute.append(box2, "mute");
+    row.append(dot, name, mute, play, del, bar);
     row.addEventListener("click", () =>
       map.id === selectedId ? deselectMap() : selectMap(map.id, true),
     ); // clicking the selected map unselects it
@@ -324,6 +392,13 @@ function renderMaps() {
     p.textContent = "No maps yet.";
     box.append(p);
   }
+}
+function setMuted(map, muted) {
+  if (muted) map.muted = true;
+  else delete map.muted;
+  renderMaps();
+  renderEditor();
+  changed();
 }
 function selectMap(id, hear) {
   selectedId = id;
@@ -387,6 +462,7 @@ $("mapDup").addEventListener("click", () => {
     name: m.name + " copy",
     input: m.input ? { ...m.input } : null,
     targets: { ...m.targets },
+    ...(m.muted ? { muted: true } : {}),
   };
   config.maps.splice(config.maps.indexOf(m) + 1, 0, copy);
   selectMap(copy.id, false);
@@ -403,6 +479,10 @@ $("mapPlay").addEventListener("click", () => {
   const m = selected();
   if (m) playMapSound(m);
 });
+$("mapMute").addEventListener("change", () => {
+  const m = selected();
+  if (m) setMuted(m, $("mapMute").checked);
+});
 $("slidersReset").addEventListener("click", () => {
   const m = selected();
   if (!m) return;
@@ -418,6 +498,7 @@ function renderEditor() {
   $("editor").hidden = !map;
   if (!map) return;
   if (document.activeElement !== $("mapName")) $("mapName").value = map.name;
+  $("mapMute").checked = Boolean(map.muted);
   const i = map.input;
   $("inputInfo").textContent = i
     ? `input: tongue ${f2(i.tongueIndex)} / ${f2(i.tongueDiameter)} · tip ${f2(i.constrictionIndex)} / ${f2(i.constrictionDiameter)} · lip ${f2(i.lipDiameter)}`
@@ -446,12 +527,20 @@ function renderEditor() {
       range.value = number.value = v;
       if (Math.abs(v) < 0.0005) delete map.targets[name];
       else map.targets[name] = v;
+      reset.disabled = Math.abs(v) < 0.0005;
       setInfluence(name, v);
       changed();
     };
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "pv";
+    reset.textContent = "↺";
+    reset.title = `reset ${name} to 0`;
+    reset.disabled = !map.targets[name];
+    reset.addEventListener("click", () => set({ target: { value: 0 } }));
     range.addEventListener("input", set);
     number.addEventListener("input", set);
-    row.append(text, range, number);
+    row.append(text, range, number, previewButton(name), reset);
     box.append(row);
   }
   if (!config.targets.length) {
@@ -491,7 +580,14 @@ function frameMessage(p) {
     tractLength: 44,
   };
 }
-let soundTimer = 0;
+const resetPose = () =>
+  toPT({
+    lastKeyframe: true,
+    "backConstriction.index": 10.5,
+    "backConstriction.diameter": 5,
+  }); // what every pose needs first: Pink Trombone drops what it was playing and takes the fixed back constriction
+let soundTimer = 0,
+  pressedAt = 0;
 function holdPose(p, ms) {
   // sustain one articulation pose for a moment, then silence
   clearTimeout(soundTimer);
@@ -500,11 +596,7 @@ function holdPose(p, ms) {
 }
 function playMapSound(map) {
   if (!map?.input) return;
-  toPT({
-    lastKeyframe: true,
-    "backConstriction.index": 10.5,
-    "backConstriction.diameter": 5,
-  });
+  resetPose();
   holdPose(
     { ...map.input, intensity: Math.max(map.input.intensity ?? 0, 0.7) },
     800,
@@ -535,25 +627,14 @@ async function startMic(handler) {
   if (mic || micBusy) return false;
   micBusy = true;
   try {
-    // raw microphone: echo cancellation, noise suppression, auto gain and voice isolation would mute quiet sounds
-    const audio = {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      voiceIsolation: false,
-      channelCount: 1,
-    };
+    // Echo cancellation is the one option that spoils the signal (found with /mic-test), so it is turned off; the other processing is left at the browser's default.
+    const audio = { echoCancellation: false, channelCount: 1 };
     if ($("mic").value) audio.deviceId = { exact: $("mic").value };
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     refreshMics();
     const [track] = stream.getAudioTracks(),
       now = track.getSettings?.() ?? {};
-    const stillOn = [
-      "echoCancellation",
-      "noiseSuppression",
-      "autoGainControl",
-      "voiceIsolation",
-    ].filter((k) => now[k] === true);
+    const stillOn = ["echoCancellation"].filter((k) => now[k] === true);
     if (stillOn.length)
       await track
         .applyConstraints(Object.fromEntries(stillOn.map((k) => [k, false])))
@@ -699,16 +780,22 @@ let scrubbing = false;
 cap.addEventListener("mousedown", (e) => {
   if (recording || !frames.length) return;
   scrubbing = true;
+  pressedAt = performance.now();
+  if ($("hear").checked) resetPose();
   showFrame(frameAt(e), true);
 });
 window.addEventListener("mousemove", (e) => {
   if (scrubbing) showFrame(frameAt(e), true);
 });
 window.addEventListener("mouseup", () => {
+  // a quick click would otherwise be silenced before it is audible: keep the sound for at least 300 ms
   if (!scrubbing) return;
   scrubbing = false;
   clearTimeout(soundTimer);
-  toPT({ intensity: 0 });
+  soundTimer = setTimeout(
+    () => toPT({ intensity: 0 }),
+    Math.max(0, 300 - (performance.now() - pressedAt)),
+  );
 });
 window.addEventListener("keydown", (e) => {
   if (
@@ -719,10 +806,12 @@ window.addEventListener("keydown", (e) => {
     return;
   if (e.key === "ArrowLeft") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor - (e.shiftKey ? 5 : 1), true);
   }
   if (e.key === "ArrowRight") {
     e.preventDefault();
+    if ($("hear").checked) resetPose();
     showFrame(cursor + (e.shiftKey ? 5 : 1), true);
   }
 });
@@ -788,7 +877,8 @@ $("useFrame").addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------- test mode: live voice -> blended morph targets
-let testing = false,
+let ptSounding = false,
+  testing = false,
   gateOpen = false,
   quietFrames = 0,
   lastBarUpdate = 0;
@@ -804,32 +894,60 @@ function updateGate(level) {
   } else if (gateOpen && ++quietFrames > HANGOVER_FRAMES) gateOpen = false;
   return gateOpen;
 }
+const intensityOk = (intensity) =>
+  (settings().minIntensity ?? 0) <= 0 ||
+  (intensity ?? 1) >= settings().minIntensity; // a missing intensity never silences
+function dampGain(intensity) {
+  // 0 at the intensity threshold, easing up to 1 at threshold + soft edge
+  const thr = settings().minIntensity ?? 0,
+    w = settings().softEdge ?? 0;
+  if (thr <= 0 || intensity == null || w <= 0) return 1;
+  const t = clamp((intensity - thr) / w, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+const voicenessOk = (voiceness) =>
+  (settings().minVoiceness ?? 0) <= 0 ||
+  (voiceness ?? 1) >= settings().minVoiceness;
 function onTestFrame(frame) {
-  const wasOpen = gateOpen,
-    speech = updateGate(frame.level);
-  pushMeter(frame.level, speech);
+  const gated = updateGate(frame.level),
+    speech =
+      gated &&
+      intensityOk(frame.params.intensity) &&
+      voicenessOk(frame.params.voiceness);
+  pushMeter(frame.level, gated);
   const p = {
     ...frame.params,
     lipDiameter: frame.params.lipDiameter ?? OPEN_LIP,
   };
   const result = speech ? blend(p, config.maps, settings()) : null,
     target = result?.values ?? {},
-    k = 1 - settings().smoothing;
+    k = 1 - settings().smoothing,
+    damp = dampGain(p.intensity);
   for (const name of config.targets) {
     smoothed[name] =
-      (smoothed[name] ?? 0) + ((target[name] ?? 0) - (smoothed[name] ?? 0)) * k;
+      (smoothed[name] ?? 0) +
+      ((target[name] ?? 0) * damp - (smoothed[name] ?? 0)) * k;
     setInfluence(name, smoothed[name]);
   }
   if ($("testSound").checked) {
-    if (speech) toPT(frameMessage(p));
-    else if (wasOpen) toPT({ intensity: 0 });
+    if (speech) {
+      toPT(frameMessage(p));
+      ptSounding = true;
+    } else if (ptSounding) {
+      toPT({ intensity: 0 });
+      ptSounding = false;
+    }
   }
   const now = performance.now();
   if (now - lastBarUpdate > 80) {
     lastBarUpdate = now;
     for (const [id, bar] of bars)
       bar.style.width = `${Math.round((result?.weights.get(id) ?? 0) * 100)}%`;
-    $("testState").textContent = speech ? "speech" : "quiet";
+    $("testState").textContent = speech
+      ? "speech"
+      : gated
+        ? "below threshold"
+        : "quiet";
   }
 }
 async function toggleTest() {
@@ -871,6 +989,13 @@ const SETTING_UI = {
   lip: ["sLip", "vLip", (v) => v.toFixed(1)],
   smoothing: ["sSmoothing", "vSmoothing", (v) => v.toFixed(2)],
   gate: ["sGate", "vGate", (v) => `${v} dB`],
+  minIntensity: ["sMinInt", "vMinInt", (v) => (v > 0 ? v.toFixed(2) : "off")],
+  minVoiceness: [
+    "sMinVoice",
+    "vMinVoice",
+    (v) => (v > 0 ? v.toFixed(2) : "off"),
+  ],
+  softEdge: ["sSoft", "vSoft", (v) => (v > 0 ? `+${v.toFixed(2)}` : "hard")],
 };
 function renderSettings() {
   for (const [key, [input, label, fmt]] of Object.entries(SETTING_UI)) {
@@ -964,19 +1089,421 @@ $("sGate").addEventListener("input", () => {
 });
 drawMeter();
 
+// ---------------------------------------------------------------- webcam (MediaPipe face tracking) -> the avatar's morph targets
+// MediaPipe's face landmarker scores the 52 ARKit blendshapes, which are the names Ready Player Me avatars use for their
+// morph targets, so a target with one of those names simply follows the matching score. It is loaded from a CDN when you
+// start the webcam (change these three constants to self-host it); `globalThis.__mediapipeLoader` can replace the import.
+const MP_VERSION = "0.10.14";
+const MP_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
+const MP_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
+const MP_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const ARKIT = new Set(
+  (
+    "browDownLeft browDownRight browInnerUp browOuterUpLeft browOuterUpRight cheekPuff cheekSquintLeft cheekSquintRight eyeBlinkLeft eyeBlinkRight " +
+    "eyeLookDownLeft eyeLookDownRight eyeLookInLeft eyeLookInRight eyeLookOutLeft eyeLookOutRight eyeLookUpLeft eyeLookUpRight eyeSquintLeft eyeSquintRight eyeWideLeft eyeWideRight " +
+    "jawForward jawLeft jawOpen jawRight mouthClose mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel mouthLeft mouthLowerDownLeft mouthLowerDownRight " +
+    "mouthPressLeft mouthPressRight mouthPucker mouthRight mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight mouthStretchLeft mouthStretchRight " +
+    "mouthUpperUpLeft mouthUpperUpRight noseSneerLeft noseSneerRight tongueOut"
+  ).split(" "),
+);
+const cam = {
+  on: false,
+  busy: false,
+  stream: null,
+  landmarker: null,
+  raf: 0,
+  lastTime: -1,
+  values: {},
+  countdown: 0,
+};
+const camPrefs = {
+  mirror: true,
+  smooth: 0.3,
+  gain: 1,
+  head: false,
+  headGain: 1,
+  ...(() => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem("samuel-morphtargets-webcam")) || {}
+      );
+    } catch {
+      return {};
+    }
+  })(),
+};
+const saveCamPrefs = () => {
+  try {
+    localStorage.setItem(
+      "samuel-morphtargets-webcam",
+      JSON.stringify(camPrefs),
+    );
+  } catch {}
+};
+const swapSide = (name) =>
+  name
+    .replace(/Left$/, "\u0001")
+    .replace(/Right$/, "Left")
+    .replace(/\u0001$/, "Right"); // your left is the avatar's right in a mirror
+$("camMirror").checked = camPrefs.mirror;
+$("camSmooth").value = camPrefs.smooth;
+$("camGain").value = camPrefs.gain;
+$("camHead").checked = camPrefs.head;
+$("camHeadGain").value = camPrefs.headGain;
+function showCamPrefs() {
+  $("vCamSmooth").textContent = Number(camPrefs.smooth).toFixed(2);
+  $("vCamGain").textContent = Number(camPrefs.gain).toFixed(1) + "×";
+  $("camVideo").style.transform = camPrefs.mirror ? "scaleX(-1)" : "";
+  $("vCamHeadGain").textContent = Number(camPrefs.headGain).toFixed(1) + "×";
+}
+showCamPrefs();
+$("camMirror").addEventListener("change", () => {
+  camPrefs.mirror = $("camMirror").checked;
+  saveCamPrefs();
+  showCamPrefs();
+  describeCam();
+});
+$("camSmooth").addEventListener("input", () => {
+  camPrefs.smooth = Number($("camSmooth").value);
+  saveCamPrefs();
+  showCamPrefs();
+});
+$("camGain").addEventListener("input", () => {
+  camPrefs.gain = Number($("camGain").value);
+  saveCamPrefs();
+  showCamPrefs();
+});
+
+// Head rotation: MediaPipe also returns the pose of the face as a 4x4 matrix. Its rotation becomes yaw, pitch and roll, which
+// turn the avatar's Head bone (60%) and Neck bone (40%) away from their rest pose. When there is no neck bone, the head takes all.
+let headBones = []; // [{ bone, rest: quaternion, share }]
+avatarEl.addEventListener("model-loaded", () => {
+  headBones = [];
+  const found = {};
+  avatarEl.object3D.traverse((o) => {
+    if (o.isBone) {
+      const n = o.name.toLowerCase();
+      if ((n === "head" || n === "neck") && !found[n]) found[n] = o;
+    }
+  });
+  if (found.head)
+    headBones.push({
+      bone: found.head,
+      rest: found.head.quaternion.clone(),
+      share: found.neck ? 0.6 : 1,
+    });
+  if (found.neck)
+    headBones.push({
+      bone: found.neck,
+      rest: found.neck.quaternion.clone(),
+      share: found.head ? 0.4 : 1,
+    });
+});
+const head = {
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  zero: { yaw: 0, pitch: 0, roll: 0 },
+  seen: false,
+};
+function matrixAngles(m) {
+  // column-major 4x4 -> yaw (about y), pitch (about x), roll (about z), applied in that order
+  const col = (c) => {
+    const x = m[c * 4],
+      y = m[c * 4 + 1],
+      z = m[c * 4 + 2],
+      n = Math.hypot(x, y, z) || 1;
+    return [x / n, y / n, z / n];
+  }; // the matrix includes a scale
+  const c0 = col(0),
+    c1 = col(1),
+    c2 = col(2),
+    R = (row, c) => [c0, c1, c2][c][row];
+  return {
+    yaw: Math.atan2(R(0, 2), R(2, 2)),
+    pitch: Math.asin(-clamp(R(1, 2), -1, 1)),
+    roll: Math.atan2(R(1, 0), R(1, 1)),
+  };
+}
+function updateHead(matrix) {
+  if (!matrix || matrix.length < 16) return;
+  const raw = matrixAngles(matrix),
+    k = 1 - clamp(camPrefs.smooth, 0, 0.95),
+    s = camPrefs.mirror ? -1 : 1; // a mirror turns the same way you do on screen, so yaw and roll flip
+  const target = { yaw: s * raw.yaw, pitch: raw.pitch, roll: s * raw.roll };
+  for (const key of ["yaw", "pitch", "roll"])
+    head[key] = head.seen
+      ? head[key] + (target[key] - head[key]) * k
+      : target[key];
+  head.seen = true;
+  if (camPrefs.head && !testing) applyHead();
+  $("camHeadInfo").textContent = camPrefs.head
+    ? `yaw ${((head.yaw - head.zero.yaw) * 57.3).toFixed(0)}° · pitch ${((head.pitch - head.zero.pitch) * 57.3).toFixed(0)}° · roll ${((head.roll - head.zero.roll) * 57.3).toFixed(0)}°`
+    : "";
+}
+function applyHead() {
+  const THREE = globalThis.AFRAME?.THREE;
+  if (!THREE || !headBones.length) return;
+  const g = camPrefs.headGain,
+    limit = 1.2; // about 70 degrees
+  const euler = new THREE.Euler(
+    clamp((head.pitch - head.zero.pitch) * g, -limit, limit),
+    clamp((head.yaw - head.zero.yaw) * g, -limit, limit),
+    clamp((head.roll - head.zero.roll) * g, -limit, limit),
+    "YXZ",
+  );
+  for (const { bone, rest, share } of headBones) {
+    const part = new THREE.Euler(
+      euler.x * share,
+      euler.y * share,
+      euler.z * share,
+      "YXZ",
+    );
+    bone.quaternion
+      .copy(rest)
+      .premultiply(new THREE.Quaternion().setFromEuler(part));
+  }
+}
+function resetHead() {
+  for (const { bone, rest } of headBones) bone.quaternion.copy(rest);
+}
+$("camHead").addEventListener("change", () => {
+  camPrefs.head = $("camHead").checked;
+  saveCamPrefs();
+  if (camPrefs.head) {
+    if (head.seen) applyHead();
+  } else {
+    resetHead();
+    $("camHeadInfo").textContent = "";
+  }
+});
+$("camHeadGain").addEventListener("input", () => {
+  camPrefs.headGain = Number($("camHeadGain").value);
+  saveCamPrefs();
+  showCamPrefs();
+  if (cam.on && camPrefs.head) applyHead();
+});
+$("camRecenter").addEventListener("click", () => {
+  head.zero = { yaw: head.yaw, pitch: head.pitch, roll: head.roll };
+  if (camPrefs.head) applyHead();
+});
+$("camMirror").addEventListener("change", () => {
+  head.seen = false;
+  head.zero = { yaw: 0, pitch: 0, roll: 0 };
+}); // the angles flip sign: start again
+
+function describeCam() {
+  // which of the chosen morph targets the webcam can drive
+  const used = config.targets.filter((n) => targetNames.includes(n)),
+    driven = used.filter((n) => ARKIT.has(n)),
+    rest = used.filter((n) => !ARKIT.has(n));
+  $("camInfo").textContent = !used.length
+    ? ""
+    : `${driven.length} of the ${used.length} chosen morph targets follow the webcam.` +
+      (rest.length ? ` No webcam equivalent for: ${rest.join(", ")}.` : "");
+}
+async function refreshCams() {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  const select = $("cam"),
+    current = select.value;
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (d) => d.kind === "videoinput",
+  );
+  select.replaceChildren(new Option("default camera", ""));
+  devices.forEach((d, i) =>
+    select.append(new Option(d.label || `camera ${i + 1}`, d.deviceId)),
+  );
+  select.value = devices.some((d) => d.deviceId === current) ? current : "";
+}
+navigator.mediaDevices?.addEventListener?.("devicechange", refreshCams);
+refreshCams();
+
+async function startCam() {
+  if (cam.on || cam.busy || testing) return;
+  cam.busy = true;
+  refreshButtons();
+  setStatus("loading face tracking…");
+  try {
+    const mp = await (globalThis.__mediapipeLoader
+      ? globalThis.__mediapipeLoader()
+      : import(MP_MODULE));
+    const fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM);
+    const make = (delegate) =>
+      mp.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MP_MODEL, delegate },
+        runningMode: "VIDEO",
+        numFaces: 1,
+        outputFaceBlendshapes: true,
+        outputFacialTransformationMatrixes: true,
+      });
+    try {
+      cam.landmarker = await make("GPU");
+    } catch {
+      cam.landmarker = await make("CPU");
+    }
+    const video = { width: { ideal: 640 }, height: { ideal: 480 } };
+    if ($("cam").value) video.deviceId = { exact: $("cam").value };
+    cam.stream = await navigator.mediaDevices.getUserMedia({
+      video,
+      audio: false,
+    });
+    const el = $("camVideo");
+    el.srcObject = cam.stream;
+    el.style.display = "block";
+    await el.play();
+    refreshCams();
+    cam.on = true;
+    cam.lastTime = -1;
+    cam.values = {};
+    $("camStart").textContent = "stop webcam";
+    setStatus("webcam on: make a face");
+    describeCam();
+    camLoop();
+  } catch (error) {
+    console.error(error);
+    setStatus("couldn't start the webcam: " + error.message, true);
+    stopCam();
+  } finally {
+    cam.busy = false;
+    refreshButtons();
+  }
+}
+function stopCam() {
+  cam.on = false;
+  cancelAnimationFrame(cam.raf);
+  clearInterval(cam.countdown);
+  cam.countdown = 0;
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  try {
+    cam.landmarker?.close();
+  } catch {}
+  cam.landmarker = null;
+  resetHead();
+  head.seen = false;
+  $("camHeadInfo").textContent = "";
+  const el = $("camVideo");
+  el.srcObject = null;
+  el.style.display = "none";
+  $("camStart").textContent = "start webcam";
+  $("camState").textContent = "";
+  if (!testing) applyPose(selected()?.targets ?? {}); // back to the selected map's pose
+  setStatus("ready");
+  refreshButtons();
+}
+function camLoop() {
+  if (!cam.on) return;
+  cam.raf = requestAnimationFrame(camLoop);
+  const el = $("camVideo");
+  if (el.readyState < 2 || el.currentTime === cam.lastTime) return;
+  cam.lastTime = el.currentTime;
+  let result;
+  try {
+    result = cam.landmarker.detectForVideo(el, performance.now());
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+  const categories = result?.faceBlendshapes?.[0]?.categories;
+  if (!categories) {
+    if (!cam.countdown) $("camState").textContent = "no face found";
+    return;
+  }
+  if (!cam.countdown && $("camState").textContent === "no face found")
+    $("camState").textContent = "";
+  updateHead(result.facialTransformationMatrixes?.[0]?.data);
+  const raw = {};
+  for (const c of categories)
+    if (ARKIT.has(c.categoryName))
+      raw[camPrefs.mirror ? swapSide(c.categoryName) : c.categoryName] =
+        c.score;
+  const k = 1 - clamp(camPrefs.smooth, 0, 0.95);
+  for (const name of config.targets) {
+    if (!(name in raw) || !targetNames.includes(name)) continue;
+    const target = clamp(raw[name] * camPrefs.gain, 0, 1);
+    cam.values[name] =
+      (cam.values[name] ?? target) +
+      (target - (cam.values[name] ?? target)) * k;
+    if (!testing) setInfluence(name, cam.values[name]);
+  }
+}
+function captureCam() {
+  // the pose the avatar shows now becomes the selected map's sliders
+  const map = selected();
+  if (!map || !cam.on) return;
+  let count = 0;
+  for (const name of config.targets) {
+    if (!(name in cam.values)) continue;
+    const v = Math.round(cam.values[name] * 1000) / 1000;
+    if (v < 0.0005) delete map.targets[name];
+    else map.targets[name] = v;
+    count++;
+  }
+  renderEditor();
+  changed();
+  setStatus(
+    count
+      ? `captured ${count} morph target${count === 1 ? "" : "s"} into "${map.name}"`
+      : "nothing to capture yet: no face has been tracked",
+    !count,
+  );
+}
+function captureCamIn(seconds) {
+  // time to look at the camera instead of the screen
+  if (cam.countdown) {
+    clearInterval(cam.countdown);
+    cam.countdown = 0;
+    $("camState").textContent = "";
+    $("camCaptureIn").textContent = "…in 3 seconds";
+    return;
+  }
+  let left = seconds;
+  $("camCaptureIn").textContent = "cancel";
+  const tick = () => {
+    if (left > 0) {
+      $("camState").textContent = `capturing in ${left}…`;
+      left--;
+      return;
+    }
+    clearInterval(cam.countdown);
+    cam.countdown = 0;
+    $("camState").textContent = "";
+    $("camCaptureIn").textContent = "…in 3 seconds";
+    captureCam();
+  };
+  tick();
+  cam.countdown = setInterval(tick, 1000);
+}
+$("camStart").addEventListener("click", () =>
+  cam.on ? stopCam() : startCam(),
+);
+$("camCapture").addEventListener("click", captureCam);
+$("camCaptureIn").addEventListener("click", () => captureCamIn(3));
+window.addEventListener("pagehide", () => {
+  if (cam.on) stopCam();
+});
+
 function refreshButtons() {
   const ready =
     Boolean(samuel) &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
     Boolean(window.AudioWorkletNode);
   $("rec").disabled = !ready || testing;
-  $("test").disabled = !ready || recording;
   $("mic").disabled = Boolean(mic);
   $("useFrame").disabled = !selected() || cursor < 0 || recording;
+  $("srcUse").disabled = !selected() || !srcAny; // a var: refreshButtons first runs before `incoming` is declared
+  $("camStart").disabled =
+    cam.busy || (testing && !cam.on) || !navigator.mediaDevices?.getUserMedia;
+  $("cam").disabled = cam.on || cam.busy;
+  $("camCapture").disabled = !cam.on || !selected();
+  $("camRecenter").disabled = !cam.on;
+  $("camCaptureIn").disabled = !cam.on || !selected();
+  $("test").disabled = !ready || recording || cam.on; // the webcam and test mode both drive the avatar
 }
 refreshButtons();
 
-// ---------------------------------------------------------------- follow /timeline and /tts-timeline
+// ---------------------------------------------------------------- follow /timeline, /tts-timeline and /samuel
 // They send the same messages they send to Pink Trombone (a pose, or an utterance of keyframes) with this page added to the
 // recipients. Only the tongue, front constriction, lip and intensity matter here; indices are always on the 44-long tract
 // scale (Pink Trombone rescales them by its tract length), which is the scale the maps were captured on.
@@ -989,6 +1516,8 @@ const REMOTE_KEYS = {
   intensity: "intensity",
 };
 const follow = {
+  mt: false,
+  mtNames: new Set(),
   cur: {
     tongueIndex: 12.9,
     tongueDiameter: 2.43,
@@ -996,6 +1525,7 @@ const follow = {
     constrictionDiameter: 5,
     lipDiameter: 5,
     intensity: 0,
+    voiceness: 1,
   },
   playback: null,
   raf: 0,
@@ -1021,9 +1551,170 @@ const pick = (source) => {
     const v = Number(source[key]);
     if (source[key] != null && Number.isFinite(v)) out[name] = v;
   }
+  // voiceness: sent as is, or recovered from tenseness the way /timeline derives it (tenseness = 1 - cos(voiceness * PI/2))
+  if (source.voiceness != null && Number.isFinite(Number(source.voiceness)))
+    out.voiceness = clamp(Number(source.voiceness), 0, 1);
+  else if (
+    source.tenseness != null &&
+    Number.isFinite(Number(source.tenseness))
+  )
+    out.voiceness =
+      Math.acos(1 - clamp(Number(source.tenseness), 0, 1)) / (Math.PI / 2);
+  // "mt.<morph target>": morph target values the sender worked out itself (/samuel with "avatar mouth: phoneme table")
+  for (const key in source)
+    if (key.startsWith("mt.") && Number.isFinite(Number(source[key])))
+      out[key] = Number(source[key]);
   return out;
 };
+// ---------------------------------------------------------------- set a map's input from other pages
+// Pink Trombone reports its constrictions (when asked, and while you move them with the mouse), and /samuel, /timeline and
+// /tts-timeline send the poses and utterances they play (with "also drive avatar" ticked). The latest pose is kept here, and can
+// become the selected map's input. Indices arrive on the sender's tract length and are converted to the 44-long scale the maps use.
+var srcAny = false;
+const incoming = {
+  cur: {
+    tongueIndex: 12.9,
+    tongueDiameter: 2.43,
+    constrictionIndex: 43,
+    constrictionDiameter: 5,
+    lipDiameter: 5,
+    intensity: 0,
+    voiceness: 0.8,
+    frequency: 120,
+  },
+  playback: null,
+  raf: 0,
+  received: 0,
+  any: false,
+  lastWrite: 0,
+};
+const srcSounding = () => incoming.cur.intensity >= 0.05;
+function receive(message) {
+  if (!message || typeof message !== "object") return;
+  const c = message.constrictions;
+  if (c && typeof c === "object") {
+    // Pink Trombone's report
+    const scale =
+        44 /
+        (Number(message.tractLength) > 0 ? Number(message.tractLength) : 44),
+      put = (key, value, k = 1) => {
+        const v = Number(value) * k;
+        if (value != null && Number.isFinite(v)) incoming.cur[key] = v;
+      };
+    put("tongueIndex", c.tongue?.index, scale);
+    put("tongueDiameter", c.tongue?.diameter);
+    put("constrictionIndex", c.frontConstriction?.index, scale);
+    put("constrictionDiameter", c.frontConstriction?.diameter);
+    put("lipDiameter", c.lipConstriction?.diameter);
+    if (Number.isFinite(Number(message.voiceness)) && message.voiceness != null)
+      incoming.cur.voiceness = clamp(Number(message.voiceness), 0, 1);
+    if (!srcSounding()) incoming.cur.intensity = 0.7; // a report says where the articulators are, not that it is sounding
+    incoming.playback = null;
+  } else {
+    const { utterance, lastKeyframe } = message;
+    const frames =
+      utterance &&
+      typeof utterance === "object" &&
+      Array.isArray(utterance.keyframes)
+        ? utterance.keyframes
+            .filter((k) => k && Number.isFinite(Number(k.time)))
+            .map((k) => ({ time: Number(k.time), ...pick(k) }))
+            .sort((a, b) => a.time - b.time)
+        : [];
+    if (frames.length) {
+      if (lastKeyframe) {
+        Object.assign(
+          incoming.cur,
+          ...frames.slice(-1).map(({ time, ...rest }) => rest),
+        );
+        incoming.playback = null;
+      } else
+        incoming.playback = {
+          frames,
+          start: performance.now(),
+          from: { ...incoming.cur },
+        };
+    } else {
+      const pose = pick(message);
+      if (!Object.keys(pose).length && !lastKeyframe) return; // not a pose at all
+      if (lastKeyframe) incoming.playback = null;
+      Object.assign(incoming.cur, pose);
+      if (Number.isFinite(Number(message.frequency)))
+        incoming.cur.frequency = Number(message.frequency);
+    }
+  }
+  incoming.received = performance.now();
+  incoming.any = srcAny = true;
+  if (!incoming.raf) incoming.raf = requestAnimationFrame(srcFrame);
+  showIncoming();
+}
+const srcRound = (v) => Math.round(v * 1000) / 1000;
+function inputFromIncoming() {
+  const cur = incoming.cur,
+    out = {};
+  for (const key of INPUT_KEYS)
+    out[key] = srcRound(
+      key === "intensity" ? Math.max(cur.intensity ?? 0, 0.7) : cur[key],
+    ); // intensity only matters for hearing the map
+  return out;
+}
+function showIncoming() {
+  const c = incoming.cur,
+    ago = (performance.now() - incoming.received) / 1000;
+  $("srcInfo").textContent = incoming.any
+    ? `tongue ${f2(c.tongueIndex)} / ${f2(c.tongueDiameter)} · tip ${f2(c.constrictionIndex)} / ${f2(c.constrictionDiameter)} · lip ${f2(c.lipDiameter)} · ${srcSounding() ? "sounding" : "silent"} · ${ago < 1.5 ? "arriving" : `${ago.toFixed(0)} s ago`}`
+    : "Nothing received yet.";
+  $("srcUse").disabled = !selected() || !incoming.any;
+}
+function srcFrame(now) {
+  incoming.raf = 0;
+  const p = incoming.playback;
+  if (p) {
+    const t = (now - p.start) / 1000;
+    for (const name of Object.values(REMOTE_KEYS))
+      incoming.cur[name] = sampleKeyframes(p, name, t);
+    if (t > p.frames[p.frames.length - 1].time) incoming.playback = null;
+  }
+  const map = selected();
+  if (
+    $("srcLive").checked &&
+    map &&
+    srcSounding() &&
+    now - incoming.lastWrite > 100
+  ) {
+    // live: the selected map's input follows what arrives
+    incoming.lastWrite = now;
+    map.input = inputFromIncoming();
+    renderMaps();
+    renderEditor();
+    changed();
+  }
+  showIncoming();
+  if (p || now - incoming.received < 1500)
+    incoming.raf = requestAnimationFrame(srcFrame);
+}
+$("srcUse").addEventListener("click", () => {
+  const map = selected();
+  if (!map || !incoming.any) return;
+  map.input = inputFromIncoming();
+  renderMaps();
+  renderEditor();
+  changed();
+  setStatus(`used the pose from the other page as the input of "${map.name}"`);
+});
+$("srcAsk").addEventListener("click", () => {
+  toPT({ command: "getConstrictions" });
+  setStatus(
+    "asked Pink Trombone for its pose (it must be open in another tab)",
+  );
+});
+$("srcLive").addEventListener("change", () => {
+  if ($("srcLive").checked && !selected())
+    setStatus("select a map first: the live pose will become its input", true);
+});
+
 function onRemote(message) {
+  receive(message); // keep the latest pose for "Set the input from another page", whatever the follow checkbox says
   if (!message || !$("follow").checked || testing || recording) return;
   const { utterance, lastKeyframe } = message;
   const frames =
@@ -1035,7 +1726,22 @@ function onRemote(message) {
           .map((k) => ({ time: Number(k.time), ...pick(k) }))
           .sort((a, b) => a.time - b.time)
       : [];
+  const noteMt = (keys) => {
+    // the morph targets a sender sent directly: remember their names, start unknown ones at 0
+    for (const key of keys)
+      if (key.startsWith("mt.")) {
+        follow.mtNames.add(key.slice(3));
+        if (follow.cur[key] === undefined) follow.cur[key] = 0;
+      }
+  };
   if (frames.length) {
+    const mtKeys = new Set(
+      frames.flatMap((f) =>
+        Object.keys(f).filter((key) => key.startsWith("mt.")),
+      ),
+    );
+    noteMt(mtKeys);
+    follow.mt = mtKeys.size > 0; // an utterance with them drives the face directly; one without goes through the maps
     if (lastKeyframe) {
       Object.assign(
         follow.cur,
@@ -1051,7 +1757,13 @@ function onRemote(message) {
       };
   } else {
     if (lastKeyframe) follow.playback = null; // Pink Trombone stops what it was playing
-    Object.assign(follow.cur, pick(message)); // a pose: scrubbing, holding a pitch, silence
+    const pose = pick(message),
+      poseKeys = Object.keys(pose);
+    noteMt(poseKeys);
+    if (poseKeys.some((key) => key.startsWith("mt."))) follow.mt = true;
+    else if (poseKeys.some((key) => key !== "intensity" && key !== "voiceness"))
+      follow.mt = false; // a pose with only articulation: the maps again
+    Object.assign(follow.cur, pose); // a pose: scrubbing, holding a pitch, silence
   }
   wakeFollower();
 }
@@ -1087,22 +1799,43 @@ function followFrame(now) {
   const p = follow.playback;
   if (p) {
     const t = (now - p.start) / 1000;
-    for (const name of Object.values(REMOTE_KEYS))
+    for (const name of [
+      ...Object.values(REMOTE_KEYS),
+      "voiceness",
+      ...[...follow.mtNames].map((n) => "mt." + n),
+    ])
       follow.cur[name] = sampleKeyframes(p, name, t);
     if (t > p.frames[p.frames.length - 1].time) follow.playback = null; // finished: the last values stay in follow.cur
   }
-  const sounding = follow.cur.intensity >= 0.05; // while Pink Trombone is silent the face relaxes to neutral
-  const result = sounding ? blend(follow.cur, config.maps, settings()) : null,
-    target = result?.values ?? {},
-    k = 1 - settings().smoothing;
-  for (const name of config.targets) {
+  const sounding =
+    follow.cur.intensity >= Math.max(0.05, settings().minIntensity ?? 0) &&
+    voicenessOk(follow.cur.voiceness); // while Pink Trombone is silent the face relaxes to neutral
+  // with morph targets sent along (phoneme table) they are used as they are; otherwise the maps blend the articulation
+  const direct = follow.mt && sounding;
+  const result =
+    sounding && !follow.mt ? blend(follow.cur, config.maps, settings()) : null;
+  const target = direct
+    ? Object.fromEntries(
+        [...follow.mtNames].map((n) => [n, follow.cur["mt." + n] ?? 0]),
+      )
+    : (result?.values ?? {});
+  const k = 1 - settings().smoothing,
+    damp = dampGain(follow.cur.intensity);
+  for (const name of follow.mtNames.size
+    ? new Set([...config.targets, ...follow.mtNames])
+    : config.targets) {
     smoothed[name] =
-      (smoothed[name] ?? 0) + ((target[name] ?? 0) - (smoothed[name] ?? 0)) * k;
+      (smoothed[name] ?? 0) +
+      ((target[name] ?? 0) * damp - (smoothed[name] ?? 0)) * k;
     setInfluence(name, smoothed[name]);
   }
   for (const [id, bar] of bars)
     bar.style.width = `${Math.round((result?.weights.get(id) ?? 0) * 100)}%`;
-  $("followState").textContent = sounding ? "following" : "quiet";
+  $("followState").textContent = sounding
+    ? follow.mt
+      ? "following (phoneme table)"
+      : "following"
+    : "quiet";
   if (follow.playback || now - follow.lastMessage < 1500)
     follow.raf = requestAnimationFrame(followFrame);
   else {

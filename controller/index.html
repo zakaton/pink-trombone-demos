@@ -1,0 +1,463 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Controller</title>
+    <script src="../src/utils.js"></script>
+    <style>
+      :root {
+        --bg: #17131c;
+        --card: #211b29;
+        --ink: #e9e1ee;
+        --mute: #9b8fa8;
+        --line: #352c41;
+        --hot: #ff6b9a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          13px "Avenir Next",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      a {
+        color: var(--mute);
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        padding: 14px 20px 4px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(340px, 1fr) minmax(340px, 1fr);
+        gap: 12px;
+        padding: 8px 20px 30px;
+        max-width: 1200px;
+        margin: 0 auto;
+        align-items: start;
+      }
+      @media (max-width: 860px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .row + .row,
+      .row + div,
+      div + .row {
+        margin-top: 8px;
+      }
+      select,
+      input,
+      button {
+        font: inherit;
+        color: var(--ink);
+        background: #2b2335;
+        border: 1px solid #43385a;
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      input[type="checkbox"] {
+        padding: 0;
+      }
+      input[type="range"] {
+        padding: 0;
+        accent-color: var(--hot);
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--hot);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .primary {
+        background: var(--hot);
+        border-color: var(--hot);
+        color: #2a0f1a;
+        font-weight: 600;
+      }
+      .on {
+        background: #c0392b !important;
+        border-color: #c0392b !important;
+        color: #fff !important;
+      }
+      .mute,
+      .hint {
+        color: var(--mute);
+      }
+      .hint {
+        font-size: 12px;
+        margin: 8px 0 0;
+      }
+      .err {
+        color: #ff8a8a;
+      }
+      #stage {
+        width: 100%;
+        aspect-ratio: 1;
+        max-height: 560px;
+        display: block;
+        border-radius: 8px;
+        background: #1d1824;
+        touch-action: none;
+      }
+      #game {
+        width: 100%;
+        height: 230px;
+        display: block;
+        border-radius: 8px;
+        background: #1d1824;
+        margin-top: 8px;
+      }
+      #weights {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        gap: 6px;
+        margin-top: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .w {
+        display: grid;
+        grid-template-columns: 16px 1fr 38px;
+        align-items: center;
+        gap: 6px;
+      }
+      .w .dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        color: #1d1824;
+        font-size: 10px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .w .track {
+        height: 8px;
+        background: #2b2335;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .w .fill {
+        height: 100%;
+        width: 0;
+      }
+      #meter {
+        position: relative;
+        height: 12px;
+        background: #2b2335;
+        border-radius: 6px;
+        overflow: hidden;
+        flex: 1;
+        min-width: 120px;
+      }
+      #meterFill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 0;
+        background: #8fe3a0;
+      }
+      #meterFill.quiet {
+        background: #554a66;
+      }
+      #gateMark {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #ffd27a;
+      }
+      .vertex {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        flex-wrap: wrap;
+      }
+      .vertex + .vertex {
+        margin-top: 6px;
+      }
+      .vertex .dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .vertex .name {
+        font-weight: 600;
+        min-width: 14px;
+      }
+      .vertex .info {
+        flex: 1 1 100%;
+        color: var(--mute);
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+      }
+      .params {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 4px 12px;
+      }
+      .set {
+        display: grid;
+        grid-template-columns: 150px 1fr 56px;
+        align-items: center;
+        gap: 6px;
+      }
+      .set + .set {
+        margin-top: 4px;
+      }
+      .set b {
+        font-weight: 400;
+        color: var(--mute);
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="../">home</a>
+      <h1>Controller</h1>
+      <span class="mute"
+        >move a point inside a shape with your voice: it leans towards the
+        corner whose articulation is closest to yours</span
+      >
+      <span id="status" class="mute">loading…</span>
+    </header>
+    <main>
+      <div class="col">
+        <section class="card">
+          <canvas id="stage"></canvas>
+          <div id="weights"></div>
+          <p id="live" class="hint" style="font-variant-numeric: tabular-nums">
+            no input yet
+          </p>
+          <p class="hint">
+            Drag the corners to move them (the shape always stays convex).
+            Capture an articulation for each corner on the right, then press
+            <b>listen</b> and speak: the white point is the mix of the corners,
+            each counting more the closer your articulation is to it.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Games</h2>
+          <div class="row">
+            <select id="gameSel"></select>
+            <button id="gameStart" class="primary">start</button>
+            <span id="gameStatus" class="mute"></span>
+          </div>
+          <canvas id="game"></canvas>
+          <div class="row">
+            <label
+              title="the slider is how much of this corner is in the mix (0 to 1). With two corners it is simply the position along the line"
+              >slider = share of corner
+              <select id="sliderCorner"></select
+            ></label>
+          </div>
+          <div class="row">
+            <label
+              title="the slider becomes a button when it goes above this, and lets go below 70% of it"
+              >button above</label
+            >
+            <input
+              type="range"
+              id="btnThr"
+              min="0.3"
+              max="0.95"
+              step="0.01"
+              style="flex: 1; min-width: 100px"
+            /><b id="vThr" class="mute" style="min-width: 40px"></b>
+          </div>
+          <p class="hint">
+            With two corners the point is a slider; the button is the slider
+            passing the threshold. The games use the slider, the button, the
+            corners' shares or the point itself. Pick <b>Monitor</b> to see them
+            live.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Microphone</h2>
+          <div class="row">
+            <select id="mic" title="microphone">
+              <option value="">default microphone</option>
+            </select>
+            <button id="listen" disabled>listen</button>
+          </div>
+          <div class="row">
+            <span class="mute">level</span>
+            <div id="meter">
+              <div id="meterFill"></div>
+              <div id="gateMark"></div>
+            </div>
+          </div>
+          <div class="row">
+            <label
+              ><input type="checkbox" id="gateOn" checked /> only when louder
+              than</label
+            >
+            <input
+              type="range"
+              id="gate"
+              min="-70"
+              max="-20"
+              step="1"
+              style="flex: 1; min-width: 100px"
+            /><b id="vGate" class="mute" style="min-width: 54px"></b>
+          </div>
+          <div class="row">
+            <label
+              title="below this intensity (Samuel's loudness estimate, 0-1) the voice is not applied: the point stays where it is"
+              ><input type="checkbox" id="intOn" /> apply voice only when
+              intensity is above</label
+            >
+            <input
+              type="range"
+              id="intMin"
+              min="0"
+              max="1"
+              step="0.01"
+              style="flex: 1; min-width: 100px"
+            /><b id="vInt" class="mute" style="min-width: 40px"></b>
+          </div>
+          <div class="row">
+            <label
+              >when it isn't applied
+              <select id="quiet">
+                <option value="stay">the point stays</option>
+                <option value="centre">the point drifts to the centre</option>
+              </select></label
+            >
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="card">
+          <h2>Corners</h2>
+          <div class="row">
+            <button id="addPoint">add a corner</button>
+            <span class="mute" id="countInfo"></span>
+            <span style="flex: 1"></span>
+            <button
+              id="export"
+              title="save the shape, its articulations and the settings as a file"
+            >
+              export
+            </button>
+            <button id="import">import</button
+            ><input
+              type="file"
+              id="importFile"
+              accept="application/json,.json"
+              hidden
+            />
+          </div>
+          <div id="vertices"></div>
+          <p class="hint">
+            Press <b>capture</b> on a corner, say the sound (hold it steady for
+            a moment), and press it again: the middle of what you said is kept.
+            Adding or removing a corner resets the shape to a regular one.
+          </p>
+        </section>
+        <section class="card">
+          <h2>What counts as close</h2>
+          <div class="params" id="params"></div>
+          <p class="hint">
+            Only the ticked values are compared. Pitch is compared in octaves,
+            the others by their usual range.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Response</h2>
+          <div class="set">
+            <span>sharpness</span
+            ><input
+              type="range"
+              id="sharpness"
+              min="0.5"
+              max="6"
+              step="0.1"
+            /><b id="vSharp"></b>
+          </div>
+          <div class="set">
+            <span>smoothing</span
+            ><input
+              type="range"
+              id="smoothing"
+              min="0"
+              max="0.9"
+              step="0.01"
+            /><b id="vSmooth"></b>
+          </div>
+          <p class="hint">
+            Sharpness: how strongly the nearest corner wins (high: the point
+            snaps to a corner; low: it stays near the middle).
+          </p>
+        </section>
+        <section class="card">
+          <h2>Output</h2>
+          <div class="row">
+            <label
+              title="play the mix of the corners' articulations on Pink Trombone (another tab). Use headphones: the microphone would hear it"
+              ><input type="checkbox" id="playPT" /> play the blended
+              articulation on Pink Trombone</label
+            >
+          </div>
+          <div class="row">
+            <label
+              title="also send it to the avatar page (needs /samuel-morphtargets open with Follow ticked)"
+              ><input type="checkbox" id="avatarOn" checked /> also drive
+              avatar</label
+            >
+          </div>
+        </section>
+      </div>
+    </main>
+    <script src="./src/script.js" type="module"></script>
+  </body>
+</html>
