@@ -124,7 +124,7 @@
         </div>
         <div class="status">
           <span class="dot" id="dot"></span
-          ><span id="status">Load the exported model folder to start</span>
+          ><span id="status">Load the models to start</span>
         </div>
       </header>
 
@@ -467,7 +467,9 @@
         <div class="card pad">
           <h2>Model files</h2>
           <div class="row">
-            <button id="loadUrl">Load from ./kokoro_onnx/</button>
+            <button id="loadUrl">
+              Load models (./kokoro_onnx/, else Hugging Face)
+            </button>
             <label class="file"
               >Choose export folder…<input
                 type="file"
@@ -493,8 +495,10 @@
             Produce the folder with
             <code>python export_kokoro.py --int8 --fp16</code>, put it next to
             this page, and open the page through <code>python serve.py</code>.
-            The folder picker also works when the page is opened as a plain
-            file.
+            With no local folder, the button downloads the models from Hugging
+            Face (<code>zakaton/kokoro-onnx</code>) and caches them in the
+            browser. The folder picker also works when the page is opened as a
+            plain file.
           </p>
           <p class="small">Phonemes for this sentence:</p>
           <div class="ipa" id="ipa">—</div>
@@ -558,12 +562,44 @@
           }
         };
 
-        async function fromUrl(base) {
-          getFile = async (name) => {
-            const r = await fetch(base + name);
-            if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
-            return r.arrayBuffer();
-          };
+        /* ================= model file source: local folder first, then Hugging Face ================= */
+        const LOCAL_BASE = "kokoro_onnx/";
+        const HF_BASE =
+          "https://huggingface.co/zakaton/kokoro-onnx/resolve/main/";
+        const MODEL_CACHE = "onnx-model-files-v1";
+        const fromHF = (base) =>
+          new URL(base, location.href).origin !== location.origin;
+        const goodResponse = (r) =>
+          r.ok && !/text\/html/i.test(r.headers.get("content-type") || ""); // dev servers may answer a missing file with an HTML page
+        async function fetchModelFile(bases, name) {
+          const errs = [];
+          for (const base of bases) {
+            try {
+              const remote = fromHF(base);
+              let cache = null;
+              if (remote && self.caches) {
+                try {
+                  cache = await caches.open(MODEL_CACHE);
+                  const hit = await cache.match(base + name);
+                  if (hit) return await hit.arrayBuffer();
+                } catch {}
+              }
+              if (remote)
+                setStatus(`Downloading ${name} from Hugging Face…`, "busy");
+              const r = await fetch(base + name);
+              if (!goodResponse(r)) throw new Error("HTTP " + r.status);
+              if (remote && cache)
+                cache.put(base + name, r.clone()).catch(() => {});
+              return await r.arrayBuffer();
+            } catch (e) {
+              errs.push(`${base}${name}: ${e.message || e}`);
+            }
+          }
+          throw new Error(errs.join(" | "));
+        }
+
+        async function fromUrl(bases = [LOCAL_BASE, HF_BASE]) {
+          getFile = (name) => fetchModelFile(bases, name);
           await loadAll();
         }
         async function fromFolder(files) {
@@ -628,12 +664,20 @@
           if (want === "webgpu" && !(await hasWebGPU())) want = "wasm";
           const fp16 = M.variants?.decoder_fp16?.file,
             fp32 = M.models.decoder.file;
-          const file = want === "webgpu" && try16 && fp16 ? fp16 : fp32;
+          let file = want === "webgpu" && try16 && fp16 ? fp16 : fp32;
           setStatus(
             `Loading ${file} (${want === "webgpu" ? "WebGPU" : "CPU"})…`,
             "busy",
           );
-          const bytes = new Uint8Array(await getFile(file));
+          let bytes;
+          try {
+            bytes = new Uint8Array(await getFile(file));
+          } catch (e) {
+            if (file === fp32) throw e;
+            console.warn(file + " is not available, using " + fp32, e); // e.g. the fp16 decoder isn't on Hugging Face
+            file = fp32;
+            bytes = new Uint8Array(await getFile(fp32));
+          }
           try {
             await decoderSess?.release();
           } catch {}
@@ -663,7 +707,7 @@
           $("eD").textContent =
             `${want === "webgpu" ? file : fp32} · ${want === "webgpu" ? "WebGPU" : "CPU"}`;
         }
-        $("loadUrl").onclick = () => fromUrl("kokoro_onnx/");
+        $("loadUrl").onclick = () => fromUrl();
         $("folder").onchange = (e) => {
           if (e.target.files.length) fromFolder(e.target.files);
         };
@@ -1548,9 +1592,9 @@
 
         // try the default folder automatically when served over http
         if (location.protocol.startsWith("http"))
-          fetch("kokoro_onnx/manifest.json", { method: "HEAD" })
+          fetch(LOCAL_BASE + "manifest.json", { method: "HEAD" })
             .then((r) => {
-              if (r.ok) fromUrl("kokoro_onnx/");
+              if (goodResponse(r)) fromUrl([LOCAL_BASE]); // only auto-load a local copy; the Hugging Face download waits for the button
             })
             .catch(() => {});
       }

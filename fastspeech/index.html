@@ -124,7 +124,7 @@
         </div>
         <div class="status">
           <span class="dot" id="dot"></span
-          ><span id="status">Load the fs2_onnx folder to start</span>
+          ><span id="status">Load the models to start</span>
         </div>
       </header>
 
@@ -481,7 +481,9 @@
         <div class="card pad">
           <h2>Model files</h2>
           <div class="row">
-            <button id="loadUrl">Load from ./fs2_onnx/</button>
+            <button id="loadUrl">
+              Load models (./fs2_onnx/, else Hugging Face)
+            </button>
             <label class="file"
               >Choose fs2_onnx folder…<input
                 type="file"
@@ -506,10 +508,13 @@
           </div>
           <p class="small">
             Put this page next to the <code>fs2_onnx</code> folder and open it
-            through <code>python3 serve.py</code>, or use the folder picker. On
-            load the page tests the int8 acoustic model and the fp16/WebGPU
-            vocoder against the fp32 CPU output and only uses the ones that
-            match; results appear under Engine.
+            through <code>python3 serve.py</code>, or use the folder picker. If
+            there is no local folder, the button downloads the models from
+            Hugging Face (<code>zakaton/fastspeech2-onnx</code>) and keeps them
+            in the browser cache for next time. On load the page tests the int8
+            acoustic model and the fp16/WebGPU vocoder against the fp32 CPU
+            output and only uses the ones that match; results appear under
+            Engine.
           </p>
           <p class="small">
             Phonemes (<i style="color: var(--red); font-style: normal">red</i> =
@@ -979,12 +984,44 @@
         const decode = (b) => new TextDecoder().decode(b);
         const testLog = [];
 
-        async function fromUrl(base) {
-          getFile = async (n) => {
-            const r = await fetch(base + n);
-            if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`);
-            return r.arrayBuffer();
-          };
+        /* ================= model file source: local folder first, then Hugging Face ================= */
+        const LOCAL_BASE = "fs2_onnx/";
+        const HF_BASE =
+          "https://huggingface.co/zakaton/fastspeech2-onnx/resolve/main/";
+        const MODEL_CACHE = "onnx-model-files-v1";
+        const fromHF = (base) =>
+          new URL(base, location.href).origin !== location.origin;
+        const goodResponse = (r) =>
+          r.ok && !/text\/html/i.test(r.headers.get("content-type") || ""); // dev servers may answer a missing file with an HTML page
+        async function fetchModelFile(bases, name) {
+          const errs = [];
+          for (const base of bases) {
+            try {
+              const remote = fromHF(base);
+              let cache = null;
+              if (remote && self.caches) {
+                try {
+                  cache = await caches.open(MODEL_CACHE);
+                  const hit = await cache.match(base + name);
+                  if (hit) return await hit.arrayBuffer();
+                } catch {}
+              }
+              if (remote)
+                setStatus(`Downloading ${name} from Hugging Face…`, "busy");
+              const r = await fetch(base + name);
+              if (!goodResponse(r)) throw new Error("HTTP " + r.status);
+              if (remote && cache)
+                cache.put(base + name, r.clone()).catch(() => {});
+              return await r.arrayBuffer();
+            } catch (e) {
+              errs.push(`${base}${name}: ${e.message || e}`);
+            }
+          }
+          throw new Error(errs.join(" | "));
+        }
+
+        async function fromUrl(bases = [LOCAL_BASE, HF_BASE]) {
+          getFile = (n) => fetchModelFile(bases, n);
           await loadAll();
         }
         async function fromFolder(files) {
@@ -1200,7 +1237,7 @@
               "",
             );
         }
-        $("loadUrl").onclick = () => fromUrl("fs2_onnx/");
+        $("loadUrl").onclick = () => fromUrl();
         $("folder").onchange = (e) => {
           if (e.target.files.length) fromFolder(e.target.files);
         };
@@ -2005,9 +2042,9 @@
         };
 
         if (location.protocol.startsWith("http"))
-          fetch("fs2_onnx/manifest.json", { method: "HEAD" })
+          fetch(LOCAL_BASE + "manifest.json", { method: "HEAD" })
             .then((r) => {
-              if (r.ok) fromUrl("fs2_onnx/");
+              if (goodResponse(r)) fromUrl([LOCAL_BASE]); // only auto-load a local copy; the Hugging Face download (hundreds of MB) waits for the button
             })
             .catch(() => {});
       }
