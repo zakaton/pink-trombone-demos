@@ -24,6 +24,9 @@
         --teal: light-dark(#0f8b8d, #3cc6c8);
         --lane: light-dark(#f4f6f8, #171a1d);
       }
+      [hidden] {
+        display: none !important;
+      }
       :root[data-theme="light"] {
         color-scheme: light;
       }
@@ -261,7 +264,20 @@
               <span style="font-size: 13px; color: var(--mute)"
                 >Enter to synthesize · Shift+Enter for a new line</span
               >
+              <label
+                class="row"
+                style="gap: 6px; font-size: 14px; color: var(--mute)"
+                title="Cyrillic, Greek, kana, Hangul and accented letters are respelled in English; IPA (between /slashes/, or typed directly) is mapped to the nearest English sounds"
+                ><input type="checkbox" id="xlit" checked /> Non-English letters
+                → nearest English</label
+              >
             </div>
+            <div
+              class="small"
+              id="xlitNote"
+              hidden
+              style="font-size: 13px; color: var(--mute); margin: 0"
+            ></div>
           </div>
           <div class="col" style="min-width: min(340px, 100%)">
             <label class="sl"
@@ -369,6 +385,7 @@
             <span class="seg" role="group" aria-label="Pitch tool">
               <button id="mShift" aria-pressed="true">Shift phoneme</button>
               <button id="mDraw" aria-pressed="false">Draw curve</button>
+              <button id="mRoll" aria-pressed="false">Piano roll</button>
             </span>
             <label
               class="row"
@@ -383,6 +400,91 @@
                 value="6"
                 style="width: 110px"
             /></label>
+            <span
+              id="rollOpts"
+              class="row"
+              hidden
+              style="gap: 10px; font-size: 14px; color: var(--mute)"
+            >
+              <label
+                class="row"
+                style="gap: 6px"
+                title="Notes cover single phonemes, whole syllables or whole words; moving a note moves everything in it"
+                >Notes by
+                <select id="rollBy">
+                  <option value="phoneme">phoneme</option>
+                  <option value="syllable">syllable</option>
+                  <option value="word">word</option>
+                </select></label
+              >
+              <label class="row" style="gap: 6px"
+                ><input type="checkbox" id="rollSnap" checked /> Snap</label
+              >
+              <label class="row" style="gap: 6px"
+                >Scale
+                <select id="rollRoot" aria-label="Root note">
+                  <option value="0">C</option>
+                  <option value="1">C♯</option>
+                  <option value="2">D</option>
+                  <option value="3">D♯</option>
+                  <option value="4">E</option>
+                  <option value="5">F</option>
+                  <option value="6">F♯</option>
+                  <option value="7">G</option>
+                  <option value="8">G♯</option>
+                  <option value="9">A</option>
+                  <option value="10">A♯</option>
+                  <option value="11">B</option>
+                </select>
+                <select id="rollScale" aria-label="Scale">
+                  <option value="chromatic">Chromatic (all notes)</option>
+                  <option value="major">Major</option>
+                  <option value="minor">Natural minor</option>
+                  <option value="harmonic">Harmonic minor</option>
+                  <option value="melodic">Melodic minor</option>
+                  <option value="pentMaj">Major pentatonic</option>
+                  <option value="pentMin">Minor pentatonic</option>
+                  <option value="blues">Blues</option>
+                  <option value="dorian">Dorian</option>
+                  <option value="phrygian">Phrygian</option>
+                  <option value="lydian">Lydian</option>
+                  <option value="mixolydian">Mixolydian</option>
+                  <option value="whole">Whole tone</option>
+                </select></label
+              >
+              <button
+                id="rollQuant"
+                style="min-height: 34px"
+                title="Snap every note to the scale"
+              >
+                Quantize all
+              </button>
+              <label
+                class="row"
+                style="gap: 6px"
+                title="Notes: move and paint held notes. Curve: draw pitch movement relative to a note."
+                >Tool
+                <select id="rollTool">
+                  <option value="notes">Notes</option>
+                  <option value="curve">Draw curve in note</option>
+                </select></label
+              >
+              <button
+                id="rollFlatten"
+                style="min-height: 34px"
+                title="Hold every note flat at its current pitch"
+              >
+                Flatten all
+              </button>
+              <button
+                id="rollClearCurves"
+                style="min-height: 34px"
+                title="Remove drawn curves from all notes"
+              >
+                Clear curves
+              </button>
+              <button id="rollFit" style="min-height: 34px">Fit range</button>
+            </span>
           </div>
           <div class="row">
             <button id="resetPitch" disabled>Reset pitch</button>
@@ -406,10 +508,234 @@
           >
           <span><i class="sw" style="background: var(--teal)"></i>Energy</span>
           <span
-            >Drag a boundary in the phoneme strip to change timing · Shift-drag
-            in the pitch lane moves a whole word</span
+            >Drag a boundary in the phoneme strip to change timing · Click a
+            phoneme to replace it · Piano roll: each note is held at one pitch
+            (it can cover a phoneme, syllable or word); drag it, or drag across
+            empty space to paint notes; pick a scale to snap to; choose “Draw
+            curve in note” to sketch movement relative to a note; click the keys
+            to hear a pitch. Faded notes are still the model's own pitch ·
+            Shift-drag in the pitch lane moves a whole word</span
           >
         </div>
+      </section>
+
+      <style>
+        .phpop {
+          position: fixed;
+          z-index: 20;
+          width: min(460px, calc(100vw - 16px));
+          max-height: min(55vh, 420px);
+          overflow: auto;
+          padding: 12px 14px;
+          background: var(--panel);
+          color: var(--ink);
+          border: 1px solid var(--line);
+          border-radius: 12px;
+          box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+        }
+        .phpop .phhead {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px 12px;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 14px;
+          margin-bottom: 6px;
+        }
+        .phpop .phhead b {
+          font-family: "JetBrains Mono", monospace;
+          font-size: 16px;
+        }
+        .phpop h3 {
+          margin: 10px 0 4px;
+          font:
+            600 12px Inter,
+            sans-serif;
+          color: var(--mute);
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+        }
+        .phpop .phgrid {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px;
+        }
+        .phpop .phgrid button {
+          min-height: 34px;
+          min-width: 34px;
+          padding: 0 8px;
+          font:
+            400 15px "JetBrains Mono",
+            monospace;
+        }
+        .phpop button[aria-pressed="true"] {
+          background: var(--ink);
+          color: var(--panel);
+        }
+        .phpop .phbar {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          align-items: center;
+          margin-bottom: 4px;
+          font-size: 13px;
+          color: var(--mute);
+        }
+        .phpop .phhead button {
+          min-height: 32px;
+          font-size: 13px;
+        }
+      </style>
+      <style>
+        .pv {
+          margin-top: 14px;
+          padding: 16px 18px;
+        }
+        .pv h2 {
+          font-size: 17px;
+          margin-bottom: 4px;
+        }
+        .pv h3 {
+          margin: 12px 0 4px;
+          font:
+            600 12px Inter,
+            sans-serif;
+          color: var(--mute);
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+        }
+        .pv .phgrid {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px;
+        }
+        .pv .phgrid button {
+          min-height: 38px;
+          min-width: 38px;
+          padding: 0 8px;
+          font:
+            400 16px "JetBrains Mono",
+            monospace;
+        }
+        .pv .phgrid button[aria-pressed="true"] {
+          background: var(--ink);
+          color: var(--panel);
+        }
+        #pvInfo {
+          font-size: 14px;
+          color: var(--mute);
+          min-height: 1.6em;
+        }
+        #pvInfo b {
+          font-family: "JetBrains Mono", monospace;
+          color: var(--ink);
+          font-size: 16px;
+        }
+      </style>
+      <section class="card pv" id="pvCard">
+        <h2>Phoneme viewer</h2>
+        <div class="row" style="gap: 14px">
+          <span id="pvInfo"
+            >Load the models, then click a phoneme to hear it in the selected
+            voice.</span
+          >
+          <label
+            class="row"
+            style="gap: 6px; font-size: 14px; color: var(--mute)"
+            >Play
+            <select id="pvMode" aria-label="How to play a phoneme">
+              <option value="word">in an example word (“ɛ as in net”)</option>
+              <option value="frame">in a vowel frame (ɑ_ɑ)</option>
+              <option value="alone">on its own</option>
+            </select></label
+          >
+        </div>
+        <div id="pvBody"></div>
+        <p
+          class="small"
+          style="font-size: 13px; color: var(--mute); margin: 10px 0 0"
+        >
+          Each symbol plays an English word through the phonemizer. For sounds
+          English doesn't have, the word is the nearest English sound (marked),
+          so those previews only approximate the symbol. A symbol with no
+          example (if the model has one I didn't list) is played in a vowel
+          frame. Kokoro's capital letters are diphthongs: A = eɪ, I = aɪ, O =
+          oʊ, W = aʊ, Y = ɔɪ.
+        </p>
+      </section>
+
+      <style>
+        .flt {
+          margin-top: 14px;
+          padding: 16px 18px;
+        }
+        .flt h2 {
+          font-size: 17px;
+          margin-bottom: 4px;
+        }
+        .flt .fgrid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+          gap: 6px 16px;
+          margin: 12px 0;
+        }
+        .flt .fgrid label {
+          display: grid;
+          grid-template-columns: auto 1fr;
+          gap: 2px 8px;
+          align-items: start;
+          font-size: 14px;
+        }
+        .flt .fgrid label span {
+          grid-column: 2;
+          color: var(--mute);
+          font-size: 13px;
+          font-family: "JetBrains Mono", monospace;
+        }
+        .flt .fgrid input {
+          grid-row: 1 / span 2;
+          margin-top: 5px;
+        }
+      </style>
+      <section class="card flt" id="fltCard">
+        <h2>Filters</h2>
+        <p
+          class="small"
+          style="font-size: 13px; color: var(--mute); margin: 0 0 8px"
+        >
+          Substitute phonemes to change how a sentence is said: accents,
+          dialects, speech patterns. Pick filters (or a preset), then apply them
+          to the current sentence. Changed phonemes are marked in the timeline,
+          and you can still edit them.
+        </p>
+        <div class="row">
+          <label
+            class="row"
+            style="gap: 8px; font-size: 14px; color: var(--mute)"
+            >Preset
+            <select id="fPreset" aria-label="Filter preset"></select>
+          </label>
+          <button class="primary" id="fApply" disabled>
+            Apply to sentence
+          </button>
+          <button id="fRestore" disabled>Restore original phonemes</button>
+          <label
+            class="row"
+            style="gap: 6px; font-size: 14px; color: var(--mute)"
+            ><input type="checkbox" id="fAuto" /> Apply automatically when
+            synthesizing</label
+          >
+        </div>
+        <div class="fgrid" id="fList"></div>
+        <label class="row" style="gap: 6px; font-size: 14px"
+          ><input type="checkbox" id="whisper" /> Whisper: remove the pitch
+          entirely (unvoiced sound, applies to the audio)</label
+        >
+        <div
+          class="small"
+          id="fInfo"
+          style="font-size: 13px; color: var(--mute); margin-top: 8px"
+        ></div>
       </section>
 
       <style>
@@ -601,6 +927,22 @@
         async function fromUrl(bases = [LOCAL_BASE, HF_BASE]) {
           getFile = (name) => fetchModelFile(bases, name);
           await loadAll();
+          if (!$("go").disabled && bases.some(fromHF))
+            try {
+              localStorage.setItem(CACHED_FLAG, "1"); // loaded fine: next refresh can start straight from the browser cache
+            } catch {}
+        }
+        const CACHED_FLAG = "models-cached:" + HF_BASE;
+        async function inBrowserCache() {
+          try {
+            if (localStorage.getItem(CACHED_FLAG) !== "1" || !self.caches)
+              return false;
+            return !!(await (
+              await caches.open(MODEL_CACHE)
+            ).match(HF_BASE + "manifest.json"));
+          } catch {
+            return false;
+          }
         }
         async function fromFolder(files) {
           const map = {};
@@ -651,6 +993,7 @@
             $("go").disabled = false;
             setStatus("Loading phonemizer…", "busy");
             await getPhonemizer();
+            buildViewer();
             setStatus("Ready", "ok");
           } catch (e) {
             console.error(e);
@@ -781,6 +1124,556 @@
             .replace(/\n+/g, " ")
             .trim();
         }
+        /* ================= non-English text → nearest English ================= */
+        // Latin letters English doesn't have (anything else with accents just loses the accent)
+        const LATIN = {
+          ß: "ss",
+          æ: "eh",
+          œ: "er",
+          ø: "er",
+          å: "o",
+          ł: "w",
+          đ: "d",
+          ð: "th",
+          þ: "th",
+          ı: "i",
+          ŋ: "ng",
+          ü: "ew",
+          ö: "er",
+          ä: "eh",
+          ñ: "ny",
+          ç: "s",
+          ğ: "",
+          ş: "sh",
+          š: "sh",
+          ž: "zh",
+          č: "ch",
+          ć: "ch",
+          ř: "r",
+          ě: "e",
+          ů: "oo",
+          ő: "er",
+          ű: "ew",
+          ǆ: "dz",
+          ĳ: "ay",
+          ƒ: "f",
+          ħ: "h",
+          ŧ: "t",
+          ĸ: "k",
+        };
+        const CYR = {
+          а: "ah",
+          б: "b",
+          в: "v",
+          г: "g",
+          д: "d",
+          е: "ye",
+          ё: "yo",
+          ж: "zh",
+          з: "z",
+          и: "ee",
+          й: "y",
+          к: "k",
+          л: "l",
+          м: "m",
+          н: "n",
+          о: "o",
+          п: "p",
+          р: "r",
+          с: "s",
+          т: "t",
+          у: "oo",
+          ф: "f",
+          х: "h",
+          ц: "ts",
+          ч: "ch",
+          ш: "sh",
+          щ: "shch",
+          ъ: "",
+          ы: "ih",
+          ь: "",
+          э: "eh",
+          ю: "yoo",
+          я: "yah",
+          і: "ee",
+          ї: "yee",
+          є: "ye",
+          ґ: "g",
+          ў: "w",
+          ј: "y",
+          љ: "ly",
+          њ: "ny",
+          ћ: "ch",
+          ђ: "j",
+          џ: "j",
+        };
+        const GREEK = {
+          α: "ah",
+          β: "v",
+          γ: "g",
+          δ: "th",
+          ε: "eh",
+          ζ: "z",
+          η: "ee",
+          θ: "th",
+          ι: "ee",
+          κ: "k",
+          λ: "l",
+          μ: "m",
+          ν: "n",
+          ξ: "ks",
+          ο: "o",
+          π: "p",
+          ρ: "r",
+          σ: "s",
+          ς: "s",
+          τ: "t",
+          υ: "ee",
+          φ: "f",
+          χ: "h",
+          ψ: "ps",
+          ω: "o",
+        };
+        const GREEK2 = {
+          ου: "oo",
+          ει: "ee",
+          οι: "ee",
+          μπ: "b",
+          ντ: "d",
+          γγ: "ng",
+          γκ: "g",
+          αι: "eh",
+          αυ: "av",
+          ευ: "ev",
+        };
+        const KANA = {
+          あ: "a",
+          い: "i",
+          う: "u",
+          え: "e",
+          お: "o",
+          か: "ka",
+          き: "ki",
+          く: "ku",
+          け: "ke",
+          こ: "ko",
+          が: "ga",
+          ぎ: "gi",
+          ぐ: "gu",
+          げ: "ge",
+          ご: "go",
+          さ: "sa",
+          し: "shi",
+          す: "su",
+          せ: "se",
+          そ: "so",
+          ざ: "za",
+          じ: "ji",
+          ず: "zu",
+          ぜ: "ze",
+          ぞ: "zo",
+          た: "ta",
+          ち: "chi",
+          つ: "tsu",
+          て: "te",
+          と: "to",
+          だ: "da",
+          ぢ: "ji",
+          づ: "zu",
+          で: "de",
+          ど: "do",
+          な: "na",
+          に: "ni",
+          ぬ: "nu",
+          ね: "ne",
+          の: "no",
+          は: "ha",
+          ひ: "hi",
+          ふ: "fu",
+          へ: "he",
+          ほ: "ho",
+          ば: "ba",
+          び: "bi",
+          ぶ: "bu",
+          べ: "be",
+          ぼ: "bo",
+          ぱ: "pa",
+          ぴ: "pi",
+          ぷ: "pu",
+          ぺ: "pe",
+          ぽ: "po",
+          ま: "ma",
+          み: "mi",
+          む: "mu",
+          め: "me",
+          も: "mo",
+          や: "ya",
+          ゆ: "yu",
+          よ: "yo",
+          ら: "ra",
+          り: "ri",
+          る: "ru",
+          れ: "re",
+          ろ: "ro",
+          わ: "wa",
+          ゐ: "i",
+          ゑ: "e",
+          を: "o",
+          ん: "n",
+          ぁ: "a",
+          ぃ: "i",
+          ぅ: "u",
+          ぇ: "e",
+          ぉ: "o",
+          ゔ: "vu",
+        };
+        const KANA_SMALL = { ゃ: "a", ゅ: "u", ょ: "o" };
+        function kanaToRomaji(run) {
+          // katakana → hiragana, then romaji
+          const h = [...run].map((c) => {
+            const n = c.codePointAt(0);
+            return n >= 0x30a1 && n <= 0x30f6
+              ? String.fromCodePoint(n - 0x60)
+              : c;
+          });
+          let out = "",
+            dbl = false;
+          for (let i = 0; i < h.length; i++) {
+            const c = h[i];
+            if (c === "っ") {
+              dbl = true;
+              continue;
+            }
+            if (c === "ー") {
+              const m = out.match(/[aeiou]$/);
+              if (m) out += m[0];
+              continue;
+            }
+            let r = KANA[c] ?? "";
+            if (KANA_SMALL[h[i + 1]] && r.endsWith("i")) {
+              const v = KANA_SMALL[h[i + 1]];
+              r = /^(sh|ch|j)i$/.test(r)
+                ? r.slice(0, -1) + v
+                : r.slice(0, -1) + "y" + v;
+              i++;
+            }
+            if (dbl && r) {
+              r = (r.startsWith("ch") ? "t" : r[0]) + r;
+              dbl = false;
+            }
+            out += r;
+          }
+          return out.replace(/ou/g, "oo"); // long o
+        }
+        const HG_L = [
+          "g",
+          "kk",
+          "n",
+          "d",
+          "tt",
+          "r",
+          "m",
+          "b",
+          "pp",
+          "s",
+          "ss",
+          "",
+          "j",
+          "jj",
+          "ch",
+          "k",
+          "t",
+          "p",
+          "h",
+        ];
+        const HG_V = [
+          "ah",
+          "eh",
+          "yah",
+          "yeh",
+          "uh",
+          "eh",
+          "yuh",
+          "yeh",
+          "oh",
+          "wah",
+          "weh",
+          "weh",
+          "yoh",
+          "oo",
+          "wuh",
+          "weh",
+          "wee",
+          "yoo",
+          "uh",
+          "ee",
+          "ee",
+        ];
+        const HG_T = [
+          "",
+          "k",
+          "k",
+          "k",
+          "n",
+          "n",
+          "n",
+          "t",
+          "l",
+          "k",
+          "m",
+          "l",
+          "l",
+          "l",
+          "p",
+          "l",
+          "m",
+          "p",
+          "p",
+          "t",
+          "t",
+          "ng",
+          "t",
+          "t",
+          "k",
+          "t",
+          "p",
+          "t",
+        ];
+        const hangul = (cp) => {
+          const x = cp - 0xac00;
+          return (
+            HG_L[Math.floor(x / 588)] +
+            HG_V[Math.floor((x % 588) / 28)] +
+            HG_T[x % 28]
+          );
+        };
+        const PUNCT_MAP = {
+          "«": '"',
+          "»": '"',
+          "¿": "",
+          "¡": "",
+          "、": ",",
+          "。": ".",
+          "・": " ",
+          "「": '"',
+          "」": '"',
+          "『": '"',
+          "』": '"',
+          "،": ",",
+          "؟": "?",
+          "…": "…",
+        };
+        // nearest English phonemes for IPA symbols English doesn't use (may be several phonemes)
+        const NEAR = {
+          ɐ: "ʌ",
+          β: "v",
+          ɕ: "ʃ",
+          ç: "h",
+          ɖ: "d",
+          ɟ: "ɡ",
+          ɥ: "w",
+          ɨ: "ɪ",
+          ʝ: "j",
+          ɯ: "u",
+          ɰ: "w",
+          ɳ: "n",
+          ɲ: "n",
+          ɴ: "ŋ",
+          ø: "ɜ",
+          ɸ: "f",
+          œ: "ɜ",
+          ɻ: "ɹ",
+          ʁ: "ɹ",
+          ɽ: "ɾ",
+          ʂ: "ʃ",
+          ʈ: "t",
+          ʋ: "v",
+          ɣ: "ɡ",
+          ɤ: "ɔ",
+          χ: "h",
+          ʎ: "l",
+          ʦ: "ts",
+          ʣ: "dz",
+          ʨ: "ʧ",
+          ʥ: "ʤ",
+          ɒ: "ɑ",
+          ɘ: "ə",
+          ɵ: "ʌ",
+          ɞ: "ɜ",
+          ʏ: "ɪ",
+          ʉ: "u",
+          ɱ: "m",
+          ɫ: "l",
+          ɭ: "l",
+          ɬ: "l",
+          ɮ: "l",
+          ɦ: "h",
+          ɧ: "ʃ",
+          ɠ: "ɡ",
+          ɓ: "b",
+          ɗ: "d",
+          ʄ: "ɡ",
+          ʛ: "ɡ",
+          ɢ: "ɡ",
+          ɺ: "ɾ",
+          ʀ: "ɹ",
+          ʕ: "ʔ",
+          ʡ: "ʔ",
+          ʢ: "ʔ",
+          ʍ: "w",
+          ʙ: "b",
+          ʜ: "h",
+          ʟ: "l",
+          ɝ: "ɜ",
+          ɚ: "ɚ",
+          ɛ: "ɛ",
+          // plain letters typed as IPA
+          a: "ɑ",
+          e: "ɛ",
+          o: "ɔ",
+          y: "i",
+          c: "k",
+          q: "k",
+          x: "h",
+          r: "ɹ",
+          g: "ɡ",
+          // diacritics and length: nasal, aspirated, palatalised, labialised ... carry no English sound
+          "̃": "",
+          ʰ: "",
+          ʲ: "",
+          ʷ: "",
+          ˠ: "",
+          ˤ: "",
+          ʼ: "",
+          "̥": "",
+          "̩": "",
+          "̯": "",
+          ˑ: "",
+          "̪": "",
+          "͡": "",
+          "̆": "",
+          "̈": "",
+          "̚": "",
+          ʱ: "",
+          "̊": "",
+        };
+        const CORE_IPA = new Set([
+          ..."pbtdkɡfvθðszʃʒhmnŋlɹjwʧʤɑæəɛɪiʊuʌɔɜɚɾʔˈˌː AIOWYᵻᵊ",
+        ]);
+        function ipaToEnglish(str, approx) {
+          let out = "";
+          for (const c of str.normalize("NFC")) {
+            if (/\s/.test(c)) out += " ";
+            else if (!approx) out += c in vocab ? c : "";
+            else if (CORE_IPA.has(c) || ".,!?;:".includes(c)) out += c;
+            else if (c in NEAR) out += NEAR[c];
+            else if (c in vocab) out += c;
+          }
+          return out;
+        }
+        const IPA_CHARS = /[ɐ-˿̀-ͯᴀ-ᶿ]/;
+        // returns text where non-English letters are respelled; stats.lost counts characters nothing could be done with
+        function respell(text, stats) {
+          const cs = [...text.normalize("NFKC")];
+          let out = "";
+          for (let i = 0; i < cs.length; i++) {
+            const c = cs[i],
+              n = c.codePointAt(0),
+              lower = c.toLowerCase(),
+              cap = c !== lower && c.toUpperCase() === c;
+            const put = (r) =>
+              (out += cap && r ? r[0].toUpperCase() + r.slice(1) : r);
+            if (n < 0x80) out += c;
+            else if (PUNCT_MAP[c] !== undefined) out += PUNCT_MAP[c];
+            else if (n >= 0xac00 && n <= 0xd7a3) put(hangul(n));
+            else if ((n >= 0x3041 && n <= 0x30fa) || n === 0x30fc) {
+              let j = i;
+              while (
+                j < cs.length &&
+                ((cs[j].codePointAt(0) >= 0x3041 &&
+                  cs[j].codePointAt(0) <= 0x30fa) ||
+                  cs[j] === "ー")
+              )
+                j++;
+              put(kanaToRomaji(cs.slice(i, j).join("")));
+              i = j - 1;
+            } else if (n >= 0x400 && n <= 0x4ff) put(CYR[lower] ?? "");
+            else if (
+              (n >= 0x370 && n <= 0x3ff) ||
+              (n >= 0x1f00 && n <= 0x1fff)
+            ) {
+              const base = (x) =>
+                x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+              const pair = cs[i + 1] ? base(c) + base(cs[i + 1]) : "";
+              if (GREEK2[pair]) {
+                put(GREEK2[pair]);
+                i++;
+              } else put(GREEK[base(c)] ?? "");
+            } else if (LATIN[lower] !== undefined) put(LATIN[lower]);
+            else if (/\p{L}/u.test(c) && /\p{Script=Latin}/u.test(c)) {
+              const d = c.normalize("NFD").replace(/[̀-ͯ]/g, "");
+              out += /^[A-Za-z]+$/.test(d) ? d : "";
+              if (!/^[A-Za-z]+$/.test(d)) stats.lost++;
+            } else if (/\p{M}/u.test(c)) {
+              // a stray combining mark
+            } else if (/\p{L}/u.test(c) || /\p{N}/u.test(c)) {
+              stats.lost++; // Chinese characters, Arabic, Hebrew, Indic, Thai … no way to read these
+              out += " ";
+            } else out += c;
+          }
+          return out;
+        }
+        // Split text into plain pieces and IPA pieces (/between slashes/, or words typed with IPA symbols)
+        async function phonemizeMixed(t, lang) {
+          if (!$("xlit").checked) return phonemize(t, lang);
+          const stats = { lost: 0 },
+            re = /\/[^\/\n]+\/|[^\s]*[ɐ-˿][^\s]*/g,
+            parts = [];
+          let last = 0,
+            m;
+          const plain = (x) =>
+            x.trim() && parts.push({ text: respell(x, stats) });
+          while ((m = re.exec(t))) {
+            plain(t.slice(last, m.index));
+            let w = m[0],
+              tail = "";
+            if (!w.startsWith("/")) {
+              tail = (w.match(/[.,!?;:]+$/) || [""])[0];
+              w = w.slice(0, w.length - tail.length);
+            }
+            parts.push({ ipa: ipaToEnglish(w.replace(/^\/|\/$/g, ""), true) });
+            if (tail) parts.push({ text: tail, raw: true });
+            last = m.index + m[0].length;
+          }
+          plain(t.slice(last));
+          const bits = await Promise.all(
+            parts.map(async (p) =>
+              p.ipa !== undefined
+                ? p.ipa
+                : p.raw
+                  ? p.text
+                  : phonemize(p.text, lang),
+            ),
+          );
+          const note = parts
+              .map((p) => (p.ipa !== undefined ? "/" + p.ipa + "/" : p.text))
+              .join(" ")
+              .replace(/\s+([.,!?;:])/g, "$1"),
+            changed = note.trim() !== t.trim();
+          const el = $("xlitNote");
+          el.hidden = !changed && !stats.lost;
+          if (!el.hidden)
+            el.textContent =
+              (changed ? "Read as: " + note : "") +
+              (stats.lost
+                ? `${changed ? " · " : ""}${stats.lost} character${stats.lost === 1 ? "" : "s"} couldn't be approximated and were skipped`
+                : "");
+          return bits
+            .join(" ")
+            .replace(/\s+([.,!?;:])/g, "$1")
+            .trim();
+        }
+
         async function phonemize(t, lang) {
           const ph = await getPhonemizer();
           t = normalize(t);
@@ -839,7 +1732,7 @@
             const name = $("voice").value,
               lang = name[0];
             setStatus("Phonemizing…", "busy");
-            const ps = await phonemize(t, lang);
+            const ps = await phonemizeMixed(t, lang);
             let toks = [...ps].filter((c) => c in vocab);
             const max = (M.context_length || 512) - 2;
             if (toks.length > max) {
@@ -849,13 +1742,20 @@
                 "busy",
               );
             }
-            $("ipa").textContent = ps;
+            const orig = ["", ...toks, ""],
+              pad = M.pad_id ?? 0;
+            let src = orig.map((_, i) => i);
+            if ($("fAuto").checked && selectedFilters().length) {
+              let items = runFilters(
+                toks.map((ch, i) => ({ ch, old: -1, src: i + 1 })),
+              ); // src = index in the unfiltered sentence
+              items = items.slice(0, max);
+              toks = items.map((i) => i.ch);
+              src = [0, ...items.map((i) => i.src), orig.length - 1];
+            }
             const chars = ["", ...toks, ""];
-            const ids = [
-              M.pad_id ?? 0,
-              ...toks.map((c) => vocab[c]),
-              M.pad_id ?? 0,
-            ];
+            $("ipa").textContent = chars.join("");
+            const ids = [pad, ...toks.map((c) => vocab[c]), pad];
             const style = await voiceRow(name, toks.length);
             // word index per token (for shift-drag)
             let w = 0;
@@ -869,6 +1769,12 @@
             S = {
               ids,
               chars,
+              orig,
+              origIds: orig.map((c) => (c === "" ? pad : vocab[c])),
+              src, // index of each token in the original sentence (-1 = inserted)
+              voice: name,
+              busy: false,
+              remap: null,
               word,
               style,
               T: ids.length,
@@ -876,6 +1782,8 @@
               semi: new Float32Array(ids.length),
               eoff: new Float32Array(ids.length),
               drawn: null,
+              nm: null, // piano roll: note pitch (midi) held on each f0 frame, NaN = not a held note
+              rel: null, // piano roll: drawn curve relative to the note, in semitones
               base: null,
             };
             await runProsody();
@@ -883,6 +1791,8 @@
             $("empty").hidden = true;
             $("roll").hidden = false;
             fitTimeline();
+            $("fApply").disabled = false;
+            $("fRestore").disabled = false;
             for (const b of [
               "resetPitch",
               "resetTime",
@@ -928,11 +1838,17 @@
           }
           S.frames = acc;
           // keep drawn curve attached to its phonemes when timing changes
-          const drawn = new Float32Array(f0.length).fill(NaN);
+          const drawn = new Float32Array(f0.length).fill(NaN),
+            nmNew = new Float32Array(f0.length).fill(NaN),
+            relNew = new Float32Array(f0.length).fill(NaN);
+          const remap = S.remap;
+          S.remap = null; // after inserting/deleting phonemes: old token index for each new token (-1 = new)
           if (old && S.drawn) {
             for (let t = 0; t < S.T; t++) {
-              const a0 = old.starts[t] * old.k,
-                a1 = (old.starts[t] + old.dur[t]) * old.k;
+              const ot = remap ? remap[t] : t;
+              if (ot == null || ot < 0) continue;
+              const a0 = old.starts[ot] * old.k,
+                a1 = (old.starts[ot] + old.dur[ot]) * old.k;
               const b0 = S.starts[t] * S.k,
                 b1 = (S.starts[t] + dur[t]) * S.k;
               for (let j = Math.round(b0); j < Math.round(b1); j++) {
@@ -944,12 +1860,18 @@
                   old.f0.length - 1,
                 );
                 drawn[j] = S.drawn[src];
+                if (S.nm) {
+                  nmNew[j] = S.nm[src];
+                  relNew[j] = S.rel[src];
+                }
               }
             }
           }
           S.base.starts = S.starts;
           S.base.k = S.k;
           S.drawn = drawn;
+          S.nm = nmNew;
+          S.rel = relNew;
           // stats for global controls
           let n = 0,
             m = 0;
@@ -1017,6 +1939,7 @@
           if (!S) return;
           const seq = ++renderSeq;
           const { F, E } = finalCurves();
+          if ($("whisper").checked) F.fill(0); // no pitch: the decoder then makes noise-excited (whispered) sound
           draw();
           setStatus("Rendering audio…", "busy");
           const t0 = performance.now();
@@ -1081,6 +2004,16 @@
           requestAnimationFrame(tick);
         }
         $("play").onclick = play;
+        try {
+          const xs = localStorage.getItem("kp-xlit");
+          if (xs !== null) $("xlit").checked = xs === "1";
+        } catch {}
+        $("xlit").onchange = () => {
+          try {
+            localStorage.setItem("kp-xlit", $("xlit").checked ? "1" : "0");
+          } catch {}
+          if (!$("xlit").checked) $("xlitNote").hidden = true;
+        };
         $("go").onclick = synthesize;
         $("text").addEventListener("keydown", (e) => {
           // Enter speaks, Shift+Enter adds a line break
@@ -1124,23 +2057,328 @@
           ENER = [222, 278],
           STRIP = [286, 324];
         let ppf = 6; // pixels per frame
+        /* piano roll helpers */
+        const midiHz = (m) => 440 * 2 ** ((m - 69) / 12),
+          hzMidi = (h) => 69 + 12 * Math.log2(h / 440);
+        const NOTE_NAMES = [
+            "C",
+            "C♯",
+            "D",
+            "D♯",
+            "E",
+            "F",
+            "F♯",
+            "G",
+            "G♯",
+            "A",
+            "A♯",
+            "B",
+          ],
+          BLACK_KEYS = new Set([1, 3, 6, 8, 10]),
+          KEYS_W = 50;
+        const noteName = (m) => {
+          const r = Math.round(m);
+          return NOTE_NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1);
+        };
+        // The pitch lane's range: Hz view normally, a tighter semitone view in piano-roll mode.
+        const pitchView = () =>
+          mode === "roll" && S.rollLo != null
+            ? [midiHz(S.rollLo), midiHz(S.rollHi)]
+            : [S.hzLo, S.hzHi];
+        const mY = (m) =>
+          PITCH[1] -
+          ((m - S.rollLo) / (S.rollHi - S.rollLo)) * (PITCH[1] - PITCH[0]);
+        const yMidi = (y) =>
+          S.rollLo +
+          ((PITCH[1] - y) / (PITCH[1] - PITCH[0])) * (S.rollHi - S.rollLo);
+        /* scales */
+        const SCALES = {
+          chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+          major: [0, 2, 4, 5, 7, 9, 11],
+          minor: [0, 2, 3, 5, 7, 8, 10],
+          harmonic: [0, 2, 3, 5, 7, 8, 11],
+          melodic: [0, 2, 3, 5, 7, 9, 11],
+          pentMaj: [0, 2, 4, 7, 9],
+          pentMin: [0, 3, 5, 7, 10],
+          blues: [0, 3, 5, 6, 7, 10],
+          dorian: [0, 2, 3, 5, 7, 9, 10],
+          phrygian: [0, 1, 3, 5, 7, 8, 10],
+          lydian: [0, 2, 4, 6, 7, 9, 11],
+          mixolydian: [0, 2, 4, 5, 7, 9, 10],
+          whole: [0, 2, 4, 6, 8, 10],
+        };
+        const rollRoot = () => +$("rollRoot").value,
+          rollScaleName = () => $("rollScale").value,
+          scaleOn = () => rollScaleName() !== "chromatic";
+        const inScale = (m) =>
+          SCALES[rollScaleName()].includes(
+            (((Math.round(m) - rollRoot()) % 12) + 12) % 12,
+          );
+        function nearestInScale(m) {
+          const c = Math.round(m);
+          let best = c;
+          for (let d = 0; d <= 6; d++)
+            for (const x of [c - d, c + d])
+              if (
+                inScale(x) &&
+                (!inScale(best) || Math.abs(x - m) < Math.abs(best - m))
+              )
+                best = x;
+          return best;
+        }
+        const rollSnapTo = (m) =>
+          $("rollSnap").checked ? nearestInScale(m) : m;
+
+        /* Note groups: one note per phoneme, syllable or word (voiced ones only get a note). */
+        const MODS = "ːʰʲ̃ᵊ";
+        function syllablesOf(toks) {
+          const ch = (i) => S.chars[toks[i]],
+            isMark = (c) => c === "ˈ" || c === "ˌ",
+            isMod = (c) => MODS.includes(c);
+          const nuclei = [];
+          for (let i = 0; i < toks.length; i++) {
+            if (!VOWEL_RE.test(ch(i))) continue;
+            let j = i - 1;
+            while (j >= 0 && isMod(ch(j))) j--;
+            const prev = nuclei[nuclei.length - 1];
+            if (prev && prev.last === j)
+              prev.last = i; // adjacent vowels (diphthongs) share a nucleus
+            else nuclei.push({ first: i, last: i });
+          }
+          if (nuclei.length < 2) return [toks];
+          const cuts = [];
+          for (let k = 0; k + 1 < nuclei.length; k++) {
+            let st = nuclei[k].last + 1;
+            while (st < nuclei[k + 1].first && isMod(ch(st))) st++; // modifiers stay with their vowel
+            const gap = [];
+            for (let i = st; i < nuclei[k + 1].first; i++) gap.push(i);
+            const cons = gap.filter((i) => !isMark(ch(i))),
+              mark = gap.find((i) => isMark(ch(i)));
+            // maximal-onset-ish: one consonant goes to the next syllable, of a cluster the last one does
+            let b = cons.length ? cons[cons.length - 1] : nuclei[k + 1].first;
+            if (mark !== undefined) b = Math.min(b, mark);
+            cuts.push(Math.max(b, st));
+          }
+          const out = [];
+          let from = 0;
+          for (const c of cuts) {
+            out.push(toks.slice(from, c));
+            from = c;
+          }
+          out.push(toks.slice(from));
+          return out.filter((x) => x.length);
+        }
+        function rollGroups() {
+          const by = $("rollBy").value,
+            out = [];
+          if (by === "phoneme") {
+            for (let t = 1; t < S.T - 1; t++) out.push([t]);
+            return out;
+          }
+          const words = new Map();
+          for (let t = 1; t < S.T - 1; t++)
+            if (S.word[t] >= 0) {
+              if (!words.has(S.word[t])) words.set(S.word[t], []);
+              words.get(S.word[t]).push(t);
+            }
+          for (const toks of words.values())
+            out.push(...(by === "word" ? [toks] : syllablesOf(toks)));
+          return out;
+        }
+        // One note per group. A held note (S.nm set) is its held pitch; an untouched one is the mean of the model's
+        // pitch over its voiced frames (set = false until you touch it).
+        function computeNotes(F, groups = rollGroups()) {
+          const k = S.k,
+            out = [];
+          groups.forEach((toks, g) => {
+            let sum = 0,
+              sb = 0,
+              n = 0,
+              held = 0;
+            for (const t of toks) {
+              const a = Math.round(S.starts[t] * k),
+                b = Math.round((S.starts[t] + S.base.dur[t]) * k);
+              for (let j = a; j < b && j < F.length; j++)
+                if (S.base.f0[j] > VOICED) {
+                  const isHeld = !isNaN(S.nm[j]);
+                  sum += isHeld ? S.nm[j] : hzMidi(F[j]);
+                  sb += Math.log(S.base.f0[j]);
+                  held += isHeld ? 1 : 0;
+                  n++;
+                }
+            }
+            if (n < 2) return;
+            out.push({
+              g,
+              toks,
+              midi: sum / n,
+              ghost: hzMidi(Math.exp(sb / n)),
+              set: held === n,
+            });
+          });
+          return out;
+        }
+        function fitRollRange(force) {
+          const notes = computeNotes(finalCurves().F);
+          if (!notes.length) {
+            S.rollLo = Math.floor(hzMidi(S.hzLo));
+            S.rollHi = Math.ceil(hzMidi(S.hzHi));
+            return;
+          }
+          let lo = Math.min(...notes.map((n) => Math.min(n.midi, n.ghost))),
+            hi = Math.max(...notes.map((n) => Math.max(n.midi, n.ghost)));
+          if (
+            !force &&
+            S.rollLo != null &&
+            lo >= S.rollLo + 1 &&
+            hi <= S.rollHi - 1
+          )
+            return;
+          lo = Math.floor(lo) - 3;
+          hi = Math.ceil(hi) + 3;
+          if (hi - lo < 24) {
+            lo = Math.floor((hi + lo) / 2 - 12);
+            hi = lo + 24;
+          }
+          S.rollLo = lo;
+          S.rollHi = hi;
+        }
         const hzToY = (hz) => {
-          const a = Math.log(S.hzLo),
-            b = Math.log(S.hzHi);
+          const [vlo, vhi] = pitchView();
+          const a = Math.log(vlo),
+            b = Math.log(vhi);
           return (
             PITCH[1] - ((Math.log(hz) - a) / (b - a)) * (PITCH[1] - PITCH[0])
           );
         };
         const yToHz = (y) => {
-          const a = Math.log(S.hzLo),
-            b = Math.log(S.hzHi);
+          const [vlo, vhi] = pitchView();
+          const a = Math.log(vlo),
+            b = Math.log(vhi);
           return Math.exp(
             a + ((PITCH[1] - y) / (PITCH[1] - PITCH[0])) * (b - a),
           );
         };
+        function drawRollGrid(g, col, W) {
+          const lo = S.rollLo,
+            hi = S.rollHi,
+            h = (PITCH[1] - PITCH[0]) / (hi - lo),
+            sc = scaleOn();
+          for (let m = Math.floor(lo); m <= Math.ceil(hi); m++) {
+            const top = mY(m + 0.5),
+              pc = ((m % 12) + 12) % 12;
+            if (top + h < PITCH[0] || top > PITCH[1]) continue;
+            const y0 = Math.max(top, PITCH[0]),
+              hh = Math.min(top + h, PITCH[1]) - y0;
+            if (BLACK_KEYS.has(pc)) {
+              g.fillStyle = col.line;
+              g.globalAlpha = 0.35;
+              g.fillRect(0, y0, W, hh);
+              g.globalAlpha = 1;
+            }
+            if (sc && !inScale(m)) {
+              g.fillStyle = col.ink;
+              g.globalAlpha = 0.16; // notes outside the scale are dimmed
+              g.fillRect(0, y0, W, hh);
+              g.globalAlpha = 1;
+            } else if (sc && pc === rollRoot()) {
+              g.fillStyle = col.red;
+              g.globalAlpha = 0.12; // the root note's rows
+              g.fillRect(0, y0, W, hh);
+              g.globalAlpha = 1;
+            }
+            g.strokeStyle = col.line;
+            g.globalAlpha = pc === 11 || pc === 4 ? 0.9 : 0.4;
+            g.beginPath();
+            g.moveTo(0, top + 0.5);
+            g.lineTo(W, top + 0.5);
+            g.stroke();
+            g.globalAlpha = 1;
+          }
+        }
+        function drawRollNotes(g, col, F) {
+          const sx = cv.parentElement.scrollLeft,
+            h = (PITCH[1] - PITCH[0]) / (S.rollHi - S.rollLo),
+            nh = Math.max(5, Math.min(h * 0.82, 22)),
+            sc = scaleOn();
+          S.notes = computeNotes(F);
+          g.save();
+          g.beginPath();
+          g.rect(0, PITCH[0] - 2, cv.width, PITCH[1] - PITCH[0] + 4);
+          g.clip();
+          for (const n of S.notes) {
+            const first = n.toks[0],
+              last = n.toks[n.toks.length - 1],
+              x0 = S.starts[first] * ppf + 1,
+              w = Math.max(
+                2,
+                (S.starts[last] + S.base.dur[last] - S.starts[first]) * ppf - 2,
+              );
+            // the model's own pitch, as a ghost outline
+            g.strokeStyle = col.mute;
+            g.globalAlpha = 0.7;
+            g.setLineDash([3, 3]);
+            g.strokeRect(x0 + 0.5, mY(n.ghost) - nh / 2 + 0.5, w - 1, nh - 1);
+            g.setLineDash([]);
+            g.globalAlpha = 1;
+            const y = mY(n.midi) - nh / 2,
+              off =
+                sc &&
+                !inScale(n.midi) &&
+                Math.abs(n.midi - Math.round(n.midi)) < 0.01;
+            g.fillStyle = col.red;
+            g.globalAlpha = n.toks.includes(hover.t)
+              ? 1
+              : !n.set
+                ? 0.45
+                : off
+                  ? 0.6
+                  : 0.95;
+            if (g.roundRect) {
+              g.beginPath();
+              g.roundRect(x0, y, w, nh, 3);
+              g.fill();
+            } else g.fillRect(x0, y, w, nh);
+            g.globalAlpha = 1;
+            if (w >= 26 && nh >= 11) {
+              g.fillStyle = "#fff";
+              g.font = "11px Inter, sans-serif";
+              g.textAlign = "center";
+              g.fillText(noteName(n.midi), x0 + w / 2, y + nh / 2 + 4);
+            }
+          }
+          // piano keys, pinned to the left edge of the visible area
+          const keyBg = getComputedStyle(
+            document.querySelector(".card"),
+          ).backgroundColor;
+          for (let m = Math.floor(S.rollLo); m <= Math.ceil(S.rollHi); m++) {
+            const top = mY(m + 0.5),
+              pc = ((m % 12) + 12) % 12,
+              black = BLACK_KEYS.has(pc),
+              on = !sc || inScale(m);
+            g.fillStyle = black ? col.ink : keyBg;
+            g.globalAlpha = black ? (on ? 0.85 : 0.5) : 1;
+            g.fillRect(sx, top, KEYS_W, h);
+            g.globalAlpha = 1;
+            g.strokeStyle = col.line;
+            g.strokeRect(sx + 0.5, top + 0.5, KEYS_W - 1, h);
+            if (sc && on && pc === rollRoot()) {
+              g.fillStyle = col.red;
+              g.fillRect(sx + KEYS_W - 5, top + 1, 4, Math.max(2, h - 2)); // root marker
+            }
+            if (on && (pc === 0 || (h >= 13 && !black) || (sc && h >= 11))) {
+              g.fillStyle = black ? "#fff" : col.mute;
+              g.font = "10px Inter, sans-serif";
+              g.textAlign = "right";
+              g.fillText(noteName(m), sx + KEYS_W - 8, top + h / 2 + 3.5);
+            }
+          }
+          g.restore();
+        }
         let lastHead = null;
         function draw(head = lastHead) {
-          if (!S) return;
+          if (!S || S.busy) return;
+          if (mode === "roll" && S.rollLo == null) fitRollRange(true);
           lastHead = head;
           const W = Math.max(S.frames * ppf, cv.parentElement.clientWidth),
             dpr = devicePixelRatio || 1;
@@ -1189,6 +2427,10 @@
               g.fillStyle = col.red;
               g.fillRect(x0, STRIP[1] - 3, x1 - x0, 3);
             }
+            if (phChanged(t)) {
+              g.fillStyle = col.red;
+              g.fillRect(x0 + 1, STRIP[0] - 3, Math.max(2, x1 - x0 - 2), 3);
+            }
             const lab =
               S.chars[t] === "" ? "·" : S.chars[t] === " " ? "␣" : S.chars[t];
             if (x1 - x0 >= 7) {
@@ -1197,7 +2439,7 @@
               g.textAlign = "center";
               g.fillText(lab, (x0 + x1) / 2, STRIP[0] + 24);
             }
-            if (S.semi[t]) {
+            if (S.semi[t] && mode !== "roll") {
               g.fillStyle = col.red;
               g.font = "11px Inter, sans-serif";
               g.textAlign = "center";
@@ -1212,7 +2454,10 @@
           // pitch grid
           g.font = "11px Inter, sans-serif";
           g.textAlign = "left";
-          for (const hz of [60, 80, 100, 150, 200, 300, 400, 600, 800]) {
+          if (mode === "roll") drawRollGrid(g, col, W);
+          for (const hz of mode === "roll"
+            ? []
+            : [60, 80, 100, 150, 200, 300, 400, 600, 800]) {
             if (hz < S.hzLo || hz > S.hzHi) continue;
             const y = hzToY(hz);
             g.strokeStyle = col.line;
@@ -1237,7 +2482,8 @@
               const v = arr[j],
                 x = ((j + 0.5) / k) * ppf;
               if (v > VOICED) {
-                const y = hzToY(Math.min(Math.max(v, S.hzLo), S.hzHi));
+                const [vlo, vhi] = pitchView(),
+                  y = hzToY(Math.min(Math.max(v, vlo), vhi));
                 on ? g.lineTo(x, y) : g.moveTo(x, y);
                 on = true;
               } else on = false;
@@ -1247,7 +2493,13 @@
             g.lineWidth = 1;
           };
           line(S.base.f0, col.mute, 1.5, 0.8);
-          line(F, col.red, 2.5, 1);
+          line(
+            F,
+            col.red,
+            mode === "roll" ? 1.6 : 2.5,
+            mode === "roll" ? 0.8 : 1,
+          );
+          if (mode === "roll") drawRollNotes(g, col, F);
           // energy lane
           let lo = Infinity,
             hi = -Infinity;
@@ -1317,16 +2569,208 @@
         let mode = "shift",
           hover = { t: -1 },
           drag = null;
-        $("mShift").onclick = () => {
-          mode = "shift";
-          $("mShift").setAttribute("aria-pressed", "true");
-          $("mDraw").setAttribute("aria-pressed", "false");
+        function setMode(m) {
+          mode = m;
+          for (const [id, k] of [
+            ["mShift", "shift"],
+            ["mDraw", "draw"],
+            ["mRoll", "roll"],
+          ])
+            $(id).setAttribute("aria-pressed", k === m);
+          $("rollOpts").hidden = m !== "roll";
+          if (S) {
+            if (m === "roll") fitRollRange(false);
+            draw();
+          }
+        }
+        $("mShift").onclick = () => setMode("shift");
+        $("mDraw").onclick = () => setMode("draw");
+        $("mRoll").onclick = () => setMode("roll");
+        $("rollFit").onclick = () => {
+          if (!S) return;
+          fitRollRange(true);
+          draw();
         };
-        $("mDraw").onclick = () => {
-          mode = "draw";
-          $("mDraw").setAttribute("aria-pressed", "true");
-          $("mShift").setAttribute("aria-pressed", "false");
+        function auditionTone(m) {
+          actx = actx || new AudioContext({ sampleRate: M.sample_rate });
+          actx.resume();
+          const o = actx.createOscillator(),
+            gn = actx.createGain(),
+            t0 = actx.currentTime;
+          o.type = "triangle";
+          o.frequency.value = midiHz(m);
+          gn.gain.setValueAtTime(0, t0);
+          gn.gain.linearRampToValueAtTime(0.25, t0 + 0.02);
+          gn.gain.exponentialRampToValueAtTime(0.001, t0 + 0.6);
+          o.connect(gn).connect(actx.destination);
+          o.start(t0);
+          o.stop(t0 + 0.65);
+        }
+        /* piano-roll editing: a note holds one pitch for all of its voiced frames (S.nm). A curve drawn inside a note is
+           stored relative to it (S.rel, semitones), so moving the note moves its curve. The sound is S.drawn. */
+        function rollSnapshot() {
+          const groups = rollGroups(),
+            m0 = new Map(
+              computeNotes(finalCurves().F, groups).map((n) => [n.g, n.midi]),
+            ),
+            groupOf = new Map();
+          groups.forEach((toks, g) => toks.forEach((t) => groupOf.set(t, g)));
+          return {
+            groups,
+            groupOf,
+            m0,
+            drawn0: Float32Array.from(S.drawn),
+            nm0: Float32Array.from(S.nm),
+            rel0: Float32Array.from(S.rel),
+          };
+        }
+        const groupFrames = (snap, g, fn) => {
+          for (const t of snap.groups[g]) {
+            const a = Math.round(S.starts[t] * S.k),
+              b = Math.round((S.starts[t] + S.base.dur[t]) * S.k);
+            for (let j = a; j < b && j < S.drawn.length; j++)
+              if (S.base.f0[j] > VOICED) fn(j);
+          }
         };
+        function setHeld(snap, g, midi) {
+          groupFrames(snap, g, (j) => {
+            S.nm[j] = midi;
+            S.drawn[j] = midiHz(midi + (S.rel[j] || 0));
+          });
+        }
+        function applyRoll(snap, targets) {
+          S.drawn.set(snap.drawn0);
+          S.nm.set(snap.nm0);
+          S.rel.set(snap.rel0);
+          for (const [g, target] of targets) setHeld(snap, g, target);
+          draw();
+        }
+        const rollClamp = (m) => Math.min(Math.max(m, S.rollLo), S.rollHi);
+        function rollDown(p, t, shift) {
+          const sx = cv.parentElement.scrollLeft;
+          if (p.x - sx < KEYS_W) {
+            auditionTone(Math.round(yMidi(p.y)));
+            return null;
+          }
+          const snap = rollSnapshot();
+          if ($("rollTool").value === "curve")
+            return {
+              kind: "rollcurve",
+              snap,
+              lx: p.x,
+              lm: yMidi(p.y),
+              done: new Set(),
+            };
+          const h = (PITCH[1] - PITCH[0]) / (S.rollHi - S.rollLo),
+            note = (S.notes || []).find((n) => n.toks.includes(t));
+          if (note && Math.abs(p.y - mY(note.midi)) <= Math.max(h / 2, 6)) {
+            let gis = [note.g];
+            if (shift && S.word[t] >= 0)
+              // the whole word: every note in it moves together
+              gis = [...snap.m0.keys()].filter((g) =>
+                snap.groups[g].some((x) => S.word[x] === S.word[t]),
+              );
+            return {
+              kind: "rollmove",
+              snap,
+              gis,
+              anchor: note.g,
+              pm0: yMidi(p.y),
+            };
+          }
+          const d = { kind: "rollpaint", snap, targets: new Map(), lx: p.x };
+          const g0 = snap.groupOf.get(t);
+          if (g0 !== undefined && snap.m0.has(g0)) {
+            d.targets.set(g0, rollClamp(rollSnapTo(yMidi(p.y))));
+            applyRoll(snap, d.targets);
+          }
+          return d;
+        }
+        function rollCurveMove(d, p) {
+          const m = yMidi(p.y),
+            k = S.k,
+            fa = Math.floor((d.lx / ppf) * k),
+            fb = Math.floor((p.x / ppf) * k),
+            lo = Math.max(0, Math.min(fa, fb)),
+            hi = Math.min(S.drawn.length - 1, Math.max(fa, fb));
+          for (let j = lo; j <= hi; j++) {
+            if (!(S.base.f0[j] > VOICED)) continue;
+            const g = d.snap.groupOf.get(tokenAtF0(j));
+            if (g === undefined || !d.snap.m0.has(g)) continue;
+            if (!d.done.has(g)) {
+              d.done.add(g); // touching a note holds it flat at its current pitch first
+              groupFrames(d.snap, g, (jj) => {
+                if (isNaN(S.nm[jj])) S.nm[jj] = d.snap.m0.get(g);
+              });
+            }
+            const u = fb === fa ? 1 : (j - fa) / (fb - fa),
+              mv = d.lm + (m - d.lm) * u;
+            S.rel[j] = Math.max(-24, Math.min(24, mv - S.nm[j]));
+            S.drawn[j] = midiHz(S.nm[j] + S.rel[j]);
+          }
+          // frames of a just-flattened note that the pointer hasn't reached yet
+          for (const g of d.done)
+            groupFrames(d.snap, g, (jj) => {
+              if (isNaN(S.drawn[jj]) || isNaN(S.rel[jj]))
+                S.drawn[jj] = midiHz(S.nm[jj] + (S.rel[jj] || 0));
+            });
+          d.lx = p.x;
+          d.lm = m;
+          draw();
+        }
+        const rollBulk = (fn) => {
+          if (!S || S.busy) return;
+          const snap = rollSnapshot(),
+            targets = new Map();
+          for (const [g, m] of snap.m0) targets.set(g, fn(m));
+          applyRoll(snap, targets);
+          fitRollRange(false);
+          draw();
+          scheduleRender();
+        };
+        $("rollQuant").onclick = () =>
+          rollBulk((m) => rollClamp(nearestInScale(m))); // snaps to the scale and holds
+        $("rollFlatten").onclick = () => rollBulk((m) => m); // holds each note where it is
+        $("rollClearCurves").onclick = () => {
+          if (!S || S.busy) return;
+          S.rel.fill(NaN);
+          for (let j = 0; j < S.drawn.length; j++)
+            if (!isNaN(S.nm[j])) S.drawn[j] = midiHz(S.nm[j]);
+          draw();
+          scheduleRender();
+        };
+        for (const id of [
+          "rollBy",
+          "rollSnap",
+          "rollTool",
+          "rollRoot",
+          "rollScale",
+        ])
+          $(id).addEventListener("change", () => {
+            $("rollRoot").disabled = !scaleOn();
+            try {
+              localStorage.setItem(
+                "kp-roll",
+                JSON.stringify(
+                  Object.fromEntries(
+                    ["rollBy", "rollRoot", "rollScale", "rollTool"]
+                      .map((k) => [k, $(k).value])
+                      .concat([["rollSnap", $("rollSnap").checked]]),
+                  ),
+                ),
+              );
+            } catch {}
+            if (S) draw();
+          });
+        try {
+          const saved = JSON.parse(localStorage.getItem("kp-roll") || "null");
+          if (saved) {
+            for (const k of ["rollBy", "rollRoot", "rollScale", "rollTool"])
+              if (saved[k] != null) $(k).value = saved[k];
+            if (saved.rollSnap != null) $("rollSnap").checked = saved.rollSnap;
+          }
+        } catch {}
+        $("rollRoot").disabled = !scaleOn();
         const pos = (e) => {
           const r = cv.getBoundingClientRect();
           return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -1348,18 +2792,20 @@
           (12 * Math.log2(S.hzHi / S.hzLo)) / (PITCH[1] - PITCH[0]);
 
         cv.addEventListener("pointermove", (e) => {
-          if (!S) return;
+          if (!S || S.busy) return;
           const p = pos(e);
           if (!drag) {
             const b = p.y >= STRIP[0] - 4 ? nearBoundary(p.x) : -1;
             cv.style.cursor =
               b >= 0
                 ? "col-resize"
-                : p.y < ENER[0] - 6
-                  ? mode === "draw"
-                    ? "crosshair"
-                    : "ns-resize"
-                  : "ns-resize";
+                : p.y >= STRIP[0] - 4
+                  ? "pointer"
+                  : p.y < ENER[0] - 6
+                    ? mode === "draw" || mode === "roll"
+                      ? "crosshair"
+                      : "ns-resize"
+                    : "ns-resize";
             const t = tokenAtX(p.x);
             if (t !== hover.t) {
               hover.t = t;
@@ -1387,6 +2833,35 @@
             for (const t of drag.toks)
               S.eoff[t] = Math.round((drag.e0[t] + de) * 20) / 20;
             draw();
+          } else if (drag.kind === "rollcurve") {
+            rollCurveMove(drag, p);
+          } else if (drag.kind === "rollmove") {
+            const dm = yMidi(p.y) - drag.pm0,
+              targets = new Map();
+            if (drag.gis.length === 1)
+              targets.set(
+                drag.anchor,
+                rollClamp(rollSnapTo(drag.snap.m0.get(drag.anchor) + dm)),
+              );
+            else {
+              // several notes: snap the one you grabbed, move the rest by the same amount (intervals are kept)
+              const ma = drag.snap.m0.get(drag.anchor),
+                delta = rollClamp(rollSnapTo(ma + dm)) - ma;
+              for (const g of drag.gis)
+                targets.set(g, rollClamp(drag.snap.m0.get(g) + delta));
+            }
+            applyRoll(drag.snap, targets);
+          } else if (drag.kind === "rollpaint") {
+            const t0 = tokenAtX(Math.min(drag.lx, p.x)),
+              t1 = tokenAtX(Math.max(drag.lx, p.x)),
+              m = rollClamp(rollSnapTo(yMidi(p.y)));
+            for (let t = t0; t <= t1; t++) {
+              const g = drag.snap.groupOf.get(t);
+              if (g !== undefined && drag.snap.m0.has(g))
+                drag.targets.set(g, m);
+            }
+            drag.lx = p.x;
+            applyRoll(drag.snap, drag.targets);
           } else if (drag.kind === "draw") {
             const hz = Math.min(Math.max(yToHz(p.y), S.hzLo), S.hzHi);
             const j0 = Math.floor((Math.min(drag.lx, p.x) / ppf) * S.k),
@@ -1403,6 +2878,8 @@
               S.drawn[j] = Math.exp(
                 Math.log(h0) + (Math.log(hz) - Math.log(h0)) * fr,
               );
+              S.nm[j] = NaN;
+              S.rel[j] = NaN;
             }
             drag.lx = p.x;
             drag.lhz = hz;
@@ -1410,7 +2887,7 @@
           }
         });
         cv.addEventListener("pointerdown", (e) => {
-          if (!S) return;
+          if (!S || S.busy) return;
           cv.setPointerCapture(e.pointerId);
           const p = pos(e),
             t = tokenAtX(p.x);
@@ -1431,6 +2908,8 @@
               snap: {
                 base: S.base,
                 drawn: S.drawn,
+                nm: S.nm,
+                rel: S.rel,
                 starts: S.starts,
                 frames: S.frames,
               },
@@ -1442,6 +2921,8 @@
               y0: p.y,
               e0: Float32Array.from(S.eoff),
             };
+          else if (mode === "roll" && p.y < ENER[0] - 6)
+            drag = rollDown(p, t, e.shiftKey);
           else if (p.y < ENER[0] - 6)
             drag =
               mode === "draw"
@@ -1456,6 +2937,7 @@
                     y0: p.y,
                     s0: Float32Array.from(S.semi),
                   };
+          else if (p.y >= STRIP[0] - 4) openPhonemeMenu(t);
         });
         function retime(arr, oldStarts, oldDur, newStarts, newDur, k) {
           const total = Math.round((newStarts.at(-1) + newDur.at(-1)) * k),
@@ -1499,6 +2981,8 @@
             en: retime(snap.base.en, ...args),
           };
           S.drawn = retime(snap.drawn, ...args);
+          S.nm = retime(snap.nm, ...args);
+          S.rel = retime(snap.rel, ...args);
           S.starts = starts;
           S.frames = acc;
         }
@@ -1506,10 +2990,20 @@
           if (!drag) return;
           const d = drag;
           drag = null;
+          if (
+            d.kind === "rollmove" ||
+            d.kind === "rollpaint" ||
+            d.kind === "rollcurve"
+          ) {
+            fitRollRange(false); // widen the view if a note ended up near its edge
+            draw();
+          }
           if (d.kind === "time") {
             // put the real (pre-drag) state back: runProsody remaps the drawn curve from it
             S.base = d.snap.base;
             S.drawn = d.snap.drawn;
+            S.nm = d.snap.nm;
+            S.rel = d.snap.rel;
             S.starts = d.snap.starts;
             S.frames = d.snap.frames;
             if (d.nd === d.d0) {
@@ -1533,18 +3027,904 @@
         });
         cv.addEventListener("dblclick", (e) => {
           // double-click: clear edits on that phoneme
-          if (!S) return;
+          if (!S || S.busy) return;
           const t = tokenAtX(pos(e).x);
+          if (
+            mode === "roll" &&
+            pos(e).x - cv.parentElement.scrollLeft < KEYS_W
+          )
+            return;
+          const j0 = Math.round(S.starts[t] * S.k),
+            j1 = Math.round((S.starts[t] + S.base.dur[t]) * S.k);
+          if (mode === "roll" && $("rollTool").value === "curve") {
+            // clear just the drawn curve of the note under the pointer; the note stays held
+            const g = rollGroups().findIndex((toks) => toks.includes(t));
+            for (const tt of rollGroups()[g] || [t])
+              for (
+                let j = Math.round(S.starts[tt] * S.k);
+                j < Math.round((S.starts[tt] + S.base.dur[tt]) * S.k);
+                j++
+              ) {
+                S.rel[j] = NaN;
+                if (!isNaN(S.nm[j])) S.drawn[j] = midiHz(S.nm[j]);
+              }
+            draw();
+            scheduleRender();
+            return;
+          }
           S.semi[t] = 0;
           S.eoff[t] = 0;
-          for (
-            let j = Math.round(S.starts[t] * S.k);
-            j < Math.round((S.starts[t] + S.base.dur[t]) * S.k);
-            j++
-          )
+          for (let j = j0; j < j1; j++) {
             S.drawn[j] = NaN;
+            S.nm[j] = NaN;
+            S.rel[j] = NaN;
+          }
           scheduleRender();
         });
+
+        /* ================= phoneme editing + viewer ================= */
+        // One example for (nearly) every symbol. "word" is run through the phonemizer; "label|ipa" is played as the
+        // given IPA (for sounds English words don't have: label says what language the word is from).
+        const EX = {
+          // English consonants
+          p: "pat",
+          b: "bat",
+          t: "tap",
+          d: "dog",
+          k: "kit",
+          ɡ: "go",
+          f: "fan",
+          v: "van",
+          θ: "think",
+          ð: "this",
+          s: "sun",
+          z: "zoo",
+          ʃ: "ship",
+          ʒ: "vision",
+          h: "hat",
+          m: "man",
+          n: "net",
+          ŋ: "sing",
+          l: "let",
+          ɹ: "red",
+          j: "yes",
+          w: "wet",
+          ʧ: "church",
+          ʤ: "judge",
+          ɾ: "water",
+          // English vowels, and Kokoro's capital-letter diphthongs
+          ɑ: "father",
+          æ: "cat",
+          ə: "about",
+          ɛ: "bed",
+          ɪ: "sit",
+          i: "see",
+          ʊ: "book",
+          u: "food",
+          ʌ: "cup",
+          ɔ: "thought",
+          ɜ: "bird",
+          ɚ: "butter",
+          ᵻ: "roses",
+          A: "day",
+          I: "price",
+          O: "goat",
+          W: "mouth",
+          Y: "boy",
+          Q: "go (British)|ɡˈəʊ",
+          ɒ: "lot (British)|lˈɒt",
+          // stress, length, punctuation
+          ˈ: "photograph",
+          ˌ: "photograph",
+          ː: "father",
+          ";": "yes; no",
+          ":": "note: yes",
+          ",": "yes, sir",
+          ".": "yes. no.",
+          "!": "yes!",
+          "?": "yes?",
+          "—": "yes — no",
+          "…": "yes… no",
+          '"': 'he said "yes"',
+          "“": "he said “yes”",
+          "”": "he said “yes”",
+          "(": "yes (maybe) no",
+          ")": "yes (maybe) no",
+          " ": "ice cream",
+          // Sounds English doesn't have: the nearest English word ("~" = approximate). These go through the same
+          // phonemizer as everything else, so the model hears familiar tokens rather than rare foreign ones.
+          a: "father~",
+          e: "bed~",
+          o: "thought~",
+          y: "see~",
+          c: "key~",
+          q: "cat~",
+          x: "hat~",
+          r: "red~",
+          ɐ: "cup~",
+          β: "van~",
+          ɕ: "sheep~",
+          ç: "huge~",
+          ɖ: "dog~",
+          ɟ: "argue~",
+          ɥ: "wet~",
+          ɨ: "roses~",
+          ʝ: "yes~",
+          ɯ: "food~",
+          ɰ: "wet~",
+          ɳ: "net~",
+          ɲ: "canyon~",
+          ɴ: "sing~",
+          ø: "bird~",
+          ɸ: "fan~",
+          œ: "bird~",
+          ɻ: "red~",
+          ʁ: "red~",
+          ɽ: "water~",
+          ʂ: "ship~",
+          ʈ: "tap~",
+          ʋ: "very~",
+          ɣ: "go~",
+          ɤ: "thought~",
+          χ: "hat~",
+          ʎ: "million~",
+          ʦ: "cats~",
+          ʣ: "kids~",
+          ʨ: "cheese~",
+          ʥ: "jeep~",
+          ʔ: "uh-oh|ˈʌʔoʊ",
+          // modifiers and intonation marks
+          ᵊ: "bottle",
+          "̃": "bond~",
+          ʰ: "pin",
+          ʲ: "music~",
+          "↗": "really? (rising)|ɹˈiəli↗",
+          "↘": "really. (falling)|ɹˈiəli↘",
+          "↓": "yes (low)|jˈɛs↓",
+          "→": "yes (level)|jˈɛs→",
+        };
+        const exLabel = (ch) =>
+            EX[ch] ? EX[ch].split("|")[0].replace(/~$/, "") : null,
+          exApprox = (ch) => !!EX[ch] && EX[ch].split("|")[0].endsWith("~"),
+          exIpa = (ch) => (EX[ch]?.includes("|") ? EX[ch].split("|")[1] : null);
+        const VOWEL_RE = /^[AIOWYaɑɐɒæəɘɚɛɜɝɞɨɪᵻɯɵɷʉʊʌʏeiouyøœɔɤ]$/;
+        const phLabel = (c) => (c === " " ? "␣" : c === "" ? "·" : c);
+        const phTitle = (c) =>
+          (c === " " ? "space" : c) +
+          (EX[c]
+            ? " — " +
+              exLabel(c) +
+              (exApprox(c) ? " (nearest English sound)" : "")
+            : "");
+        function phChanged(t) {
+          return S.src[t] < 0 || S.orig[S.src[t]] !== S.chars[t];
+        }
+        function phonemeGroups() {
+          const pad = M.pad_id ?? 0,
+            g = { IPA: [], Letters: [], "Punctuation & space": [] };
+          for (const [ch, id] of Object.entries(vocab)) {
+            if (id === pad) continue;
+            if (/^[A-Za-z]$/.test(ch)) g.Letters.push(ch);
+            else if (/[\p{L}\p{M}ˈˌː]/u.test(ch)) g.IPA.push(ch);
+            else g["Punctuation & space"].push(ch);
+          }
+          return g;
+        }
+        function refreshWords() {
+          let w = 0;
+          S.word = S.chars.map((c) => {
+            if (c === " " || PUNCT.includes(c) || c === "") {
+              w++;
+              return -1;
+            }
+            return w;
+          });
+          $("ipa").textContent = S.chars.join("");
+        }
+
+        /* --- preview audio for a single phoneme (independent of the sentence) --- */
+        let modelChain = Promise.resolve();
+        const previewCache = new Map();
+        function frameFor(ch, how) {
+          let f;
+          if (how === "alone") f = [ch];
+          else if (ch === "ˈ" || ch === "ˌ") f = ["h", ch, "ɑ"];
+          else if (ch === "ː") f = ["ɑ", ch];
+          else if (VOWEL_RE.test(ch)) f = [ch];
+          else f = ["ɑ", ch, "ɑ"];
+          return f.filter((c) => c in vocab);
+        }
+        // how: "word" (example word), "frame" (ɑ_ɑ / vowel alone) or "alone"
+        async function previewAudio(ch, how = $("pvMode").value) {
+          const name = $("voice").value;
+          const word = how === "word" ? exLabel(ch) : null;
+          if (how === "word" && !word) how = "frame"; // no example for this symbol: fall back to a vowel frame
+          const key = name + "|" + how + "|" + ch;
+          if (previewCache.has(key)) return previewCache.get(key);
+          const run = async () => {
+            const toks = word
+              ? [...(exIpa(ch) ?? (await phonemize(word, name[0])))].filter(
+                  (c) => c in vocab,
+                )
+              : frameFor(ch, how);
+            if (!toks.length) throw new Error("no sound for this symbol");
+            const ids = [
+                M.pad_id ?? 0,
+                ...toks.map((c) => vocab[c]),
+                M.pad_id ?? 0,
+              ],
+              T = ids.length,
+              style = await voiceRow(name, toks.length);
+            const o = await prosodySess.run({
+              input_ids: I64(ids),
+              style: F32(style, [1, 256]),
+              speed: F32([1], [1]),
+              duration_scale: F32(new Float32Array(T).fill(1), [1, T]),
+              duration_override: F32(new Float32Array(T).fill(NaN), [1, T]),
+            });
+            const f0 = Float32Array.from(o.f0.data),
+              en = Float32Array.from(o.energy.data);
+            const d = await decoderSess.run({
+              input_ids: I64(ids),
+              style: F32(style, [1, 256]),
+              durations: I64(Array.from(o.durations.data, Number)),
+              f0: F32(f0, [1, f0.length]),
+              energy: F32(en, [1, en.length]),
+            });
+            return Float32Array.from(d.waveform.data, (v) =>
+              Math.max(-1, Math.min(1, v)),
+            );
+          };
+          const p = (modelChain = modelChain.then(run, run));
+          const wav = await p;
+          previewCache.set(key, wav);
+          return wav;
+        }
+        function playClip(wav) {
+          actx = actx || new AudioContext({ sampleRate: M.sample_rate });
+          actx.resume();
+          try {
+            src?.stop();
+          } catch {}
+          const b = actx.createBuffer(1, wav.length, M.sample_rate);
+          b.copyToChannel(wav, 0);
+          src = actx.createBufferSource();
+          src.buffer = b;
+          src.connect(actx.destination);
+          src.start();
+        }
+        async function hearPhoneme(ch, how) {
+          try {
+            playClip(await previewAudio(ch, how));
+            return true;
+          } catch (e) {
+            console.warn(e);
+            setStatus("Can't preview " + phLabel(ch) + ": " + e.message, "");
+            return false;
+          }
+        }
+
+        /* --- viewer card --- */
+        function buildViewer() {
+          const body = $("pvBody");
+          body.innerHTML = "";
+          for (const [name, list] of Object.entries(phonemeGroups())) {
+            if (!list.length) continue;
+            const h = document.createElement("h3");
+            h.textContent = name;
+            const grid = document.createElement("div");
+            grid.className = "phgrid";
+            for (const ch of list) {
+              const b = document.createElement("button");
+              b.textContent = phLabel(ch);
+              b.title = phTitle(ch);
+              b.setAttribute("aria-pressed", "false");
+              b.onclick = async () => {
+                body
+                  .querySelectorAll("button[aria-pressed=true]")
+                  .forEach((x) => x.setAttribute("aria-pressed", "false"));
+                b.setAttribute("aria-pressed", "true");
+                const info = $("pvInfo");
+                info.innerHTML = "<b></b> <span></span>";
+                info.querySelector("b").textContent = phLabel(ch);
+                const w = exLabel(ch),
+                  asIn =
+                    w && $("pvMode").value === "word"
+                      ? "as in “" +
+                        w +
+                        "”" +
+                        (exApprox(ch) ? " (nearest English sound)" : "")
+                      : "";
+                info.querySelector("span").textContent =
+                  (asIn ? asIn + " · " : "") + "playing…";
+                const ok = await hearPhoneme(ch);
+                info.querySelector("span").textContent =
+                  (asIn ||
+                    (w
+                      ? "(" + w + ")"
+                      : "no example word, played in a vowel frame")) +
+                  (ok ? "" : " · no preview");
+              };
+              grid.append(b);
+            }
+            body.append(h, grid);
+          }
+        }
+
+        /* --- editing the sentence --- */
+        let phPop = null,
+          phHear = false,
+          phHearHow = "sentence";
+        function closePhonemeMenu() {
+          phPop?.remove();
+          phPop = null;
+          document.removeEventListener("pointerdown", phOutside, true);
+          document.removeEventListener("keydown", phEsc, true);
+        }
+        function phOutside(e) {
+          if (phPop && !phPop.contains(e.target)) closePhonemeMenu();
+        }
+        function phEsc(e) {
+          if (e.key === "Escape") closePhonemeMenu();
+        }
+        // Rebuild every per-phoneme array after phonemes were inserted or removed.
+        // newIdx[i] = index of the old phoneme that new phoneme i came from (-1 = brand new).
+        // Always builds new arrays (never edits the old ones), so a snapshot of S stays valid.
+        async function rebuild(newIdx, chars, ids, src) {
+          const pickF = (a, fill) =>
+            Float32Array.from(newIdx, (o) => (o >= 0 ? a[o] : fill));
+          S.durOv = pickF(S.durOv, NaN);
+          S.semi = pickF(S.semi, 0);
+          S.eoff = pickF(S.eoff, 0);
+          S.chars = chars;
+          S.ids = ids;
+          S.src = src;
+          S.T = chars.length;
+          S.remap = newIdx;
+          refreshWords();
+          S.style = await voiceRow(S.voice, S.T - 2); // the style vector depends on the phoneme count
+          await runProsody();
+        }
+        // The edit itself: mode = replace | before | after | delete. Returns false when there is nothing to do.
+        async function applyEdit(mode, t, ch) {
+          const idx = S.chars.map((_, i) => i);
+          if (mode === "delete") {
+            if (S.T <= 3) return false; // keep at least one phoneme
+            const keep = idx.filter((i) => i !== t);
+            await rebuild(
+              keep,
+              keep.map((i) => S.chars[i]),
+              keep.map((i) => S.ids[i]),
+              keep.map((i) => S.src[i]),
+            );
+            return true;
+          }
+          if (ch === undefined || !(ch in vocab)) return false;
+          if (mode === "replace") {
+            if (S.chars[t] === ch) return false;
+            const chars = S.chars.slice(),
+              ids = S.ids.slice();
+            chars[t] = ch;
+            ids[t] = vocab[ch];
+            const newIdx = idx.slice();
+            await rebuild(newIdx, chars, ids, S.src.slice());
+            return true;
+          }
+          if (S.T - 2 >= (M.context_length || 512) - 2) {
+            setStatus(
+              "The sentence is already at the model's length limit",
+              "",
+            );
+            return false;
+          }
+          const pos = mode === "before" ? t : t + 1,
+            at = (a, v) => [...a.slice(0, pos), v, ...a.slice(pos)];
+          await rebuild(
+            at(idx, -1),
+            at(S.chars, ch),
+            at(S.ids, vocab[ch]),
+            at(S.src, -1),
+          );
+          return true;
+        }
+        async function structural(newIdx, chars, ids, src) {
+          clearTimeout(renderTimer);
+          S.busy = true;
+          try {
+            setStatus("Re-predicting for the new phonemes…", "busy");
+            await rebuild(newIdx, chars, ids, src);
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          S.busy = false;
+          draw();
+          scheduleRender();
+        }
+        async function restorePhonemes() {
+          if (!S) return;
+          const same =
+            S.T === S.orig.length &&
+            S.chars.every((c, i) => c === S.orig[i] && S.src[i] === i);
+          if (same) return;
+          const idx = S.orig.map((_, i) => i);
+          await structural(
+            idx.map((i) => S.src.indexOf(i)),
+            S.orig.slice(),
+            S.origIds.slice(),
+            idx,
+          );
+        }
+        async function editPhoneme(mode, t, ch) {
+          closePhonemeMenu();
+          if (!S || S.busy) return;
+          clearTimeout(renderTimer);
+          S.busy = true;
+          let changed = false;
+          try {
+            setStatus("Re-predicting for the new phonemes…", "busy");
+            changed = await applyEdit(mode, t, ch);
+          } catch (e) {
+            console.error(e);
+            setStatus("Error: " + e.message, "");
+          }
+          S.busy = false;
+          draw();
+          if (changed) scheduleRender();
+          else setStatus("Ready", "ok");
+        }
+        // Hear the whole sentence with the edit applied, without keeping it.
+        async function hearInSentence(mode, t, ch) {
+          if (!S || S.busy) return false;
+          clearTimeout(renderTimer);
+          const snap = Object.assign({}, S);
+          S.busy = true;
+          let wav = null;
+          try {
+            setStatus("Rendering a preview of the sentence…", "busy");
+            if (await applyEdit(mode, t, ch)) {
+              const { F, E } = finalCurves();
+              if ($("whisper").checked) F.fill(0);
+              const o = await decoderSess.run({
+                input_ids: I64(S.ids),
+                style: F32(S.style, [1, 256]),
+                durations: I64(S.base.dur),
+                f0: F32(F, [1, F.length]),
+                energy: F32(E, [1, E.length]),
+              });
+              wav = Float32Array.from(o.waveform.data, (v) =>
+                Math.max(-1, Math.min(1, v)),
+              );
+            }
+          } catch (e) {
+            console.warn(e);
+            setStatus("Can't preview: " + e.message, "");
+          }
+          Object.assign(S, snap); // put the real sentence back
+          S.busy = false;
+          refreshWords();
+          draw();
+          if (wav) {
+            playClip(wav);
+            setStatus("Ready", "ok");
+          }
+          return !!wav;
+        }
+        function openPhonemeMenu(t) {
+          if (!S || S.busy || t <= 0 || t >= S.T - 1) return; // the padding at each end isn't a phoneme
+          closePhonemeMenu();
+          const pop = document.createElement("div");
+          pop.className = "phpop";
+          pop.setAttribute("role", "dialog");
+          pop.setAttribute("aria-label", "Edit phoneme");
+          const cur = S.chars[t],
+            orig = S.src[t] >= 0 ? S.orig[S.src[t]] : null,
+            changed = phChanged(t);
+          let mode = "replace",
+            chosen = null;
+          const head = document.createElement("div");
+          head.className = "phhead";
+          const title = document.createElement("span");
+          title.innerHTML = "Phoneme <b></b>";
+          title.querySelector("b").textContent = phLabel(cur);
+          if (orig === null) title.append(" (inserted)");
+          else if (changed) title.append(" (was " + phLabel(orig) + ")");
+          const acts = document.createElement("span");
+          acts.className = "row";
+          if (changed && orig !== null) {
+            const r = document.createElement("button");
+            r.textContent = "Restore original";
+            r.onclick = () => editPhoneme("replace", t, orig);
+            acts.append(r);
+          }
+          const del = document.createElement("button");
+          del.textContent = "Delete";
+          del.disabled = S.T <= 3;
+          del.onclick = () => editPhoneme("delete", t);
+          acts.append(del);
+          head.append(title, acts);
+          const bar = document.createElement("div");
+          bar.className = "phbar";
+          const seg = document.createElement("span");
+          seg.className = "seg";
+          const modeBtns = {};
+          for (const [m, label] of [
+            ["replace", "Replace"],
+            ["before", "Insert before"],
+            ["after", "Insert after"],
+          ]) {
+            const b = document.createElement("button");
+            b.textContent = label;
+            b.setAttribute("aria-pressed", m === mode);
+            b.onclick = () => {
+              mode = m;
+              for (const k in modeBtns)
+                modeBtns[k].setAttribute("aria-pressed", k === m);
+              apply.textContent =
+                (m === "replace" ? "Replace with " : "Insert ") +
+                (chosen ? phLabel(chosen) : "…");
+            };
+            modeBtns[m] = b;
+            seg.append(b);
+          }
+          const hearLab = document.createElement("label");
+          hearLab.className = "row";
+          hearLab.style.gap = "6px";
+          const hear = document.createElement("input");
+          hear.type = "checkbox";
+          hear.checked = phHear;
+          hear.onchange = () => {
+            phHear = hear.checked;
+            apply.hidden = !phHear;
+            where.hidden = !phHear;
+          };
+          hearLab.append(hear, "Hear before applying");
+          const where = document.createElement("select");
+          where.setAttribute("aria-label", "Preview");
+          where.innerHTML =
+            '<option value="sentence">in the sentence</option><option value="word">in an example word</option><option value="frame">in a vowel frame</option><option value="alone">on its own</option>';
+          where.value = phHearHow;
+          where.onchange = () => (phHearHow = where.value);
+          where.hidden = !phHear;
+          where.style.minHeight = "32px";
+          const apply = document.createElement("button");
+          apply.className = "primary";
+          apply.textContent = "Replace with …";
+          apply.hidden = !phHear;
+          apply.disabled = true;
+          apply.onclick = () => chosen && editPhoneme(mode, t, chosen);
+          bar.append(seg, hearLab, where, apply);
+          pop.append(head, bar);
+          const chips = [];
+          for (const [name, list] of Object.entries(phonemeGroups())) {
+            if (!list.length) continue;
+            const h = document.createElement("h3");
+            h.textContent = name;
+            const grid = document.createElement("div");
+            grid.className = "phgrid";
+            for (const ch of list) {
+              const b = document.createElement("button");
+              b.textContent = phLabel(ch);
+              b.title = phTitle(ch);
+              b.setAttribute("aria-pressed", ch === cur);
+              b.onclick = () => {
+                if (!phHear) return editPhoneme(mode, t, ch);
+                chosen = ch;
+                chips.forEach((c) => c.setAttribute("aria-pressed", c === b));
+                apply.disabled = false;
+                apply.textContent =
+                  (mode === "replace" ? "Replace with " : "Insert ") +
+                  phLabel(ch);
+                if (phHearHow === "sentence") hearInSentence(mode, t, ch);
+                else hearPhoneme(ch, phHearHow);
+              };
+              chips.push(b);
+              grid.append(b);
+            }
+            pop.append(h, grid);
+          }
+          document.body.append(pop);
+          phPop = pop;
+          const r = cv.getBoundingClientRect(),
+            w = pop.offsetWidth,
+            hgt = pop.offsetHeight,
+            cx = r.left + (S.starts[t] + S.base.dur[t] / 2) * ppf;
+          pop.style.left =
+            Math.max(8, Math.min(cx - w / 2, innerWidth - w - 8)) + "px";
+          const below = r.top + H + 6;
+          pop.style.top =
+            (below + hgt <= innerHeight - 8
+              ? below
+              : Math.max(8, r.top + STRIP[0] - hgt - 6)) + "px";
+          setTimeout(() => {
+            if (phPop !== pop) return;
+            document.addEventListener("pointerdown", phOutside, true);
+            document.addEventListener("keydown", phEsc, true);
+          }, 0);
+        }
+
+        /* ================= filters (phoneme substitutions) ================= */
+        const isBoundary = (c) =>
+          c === undefined || c === " " || PUNCT.includes(c);
+        const isStress = (c) => c === "ˈ" || c === "ˌ";
+        // the neighbouring sound, skipping stress marks
+        const seg = (a, i, d) => {
+          for (let j = i + d; j >= 0 && j < a.length; j += d)
+            if (!isStress(a[j].ch)) return a[j].ch;
+          return undefined;
+        };
+        const wordInitial = (a, i) => isBoundary(seg(a, i, -1)),
+          wordFinal = (a, i) => isBoundary(seg(a, i, 1)),
+          beforeVowel = (a, i) => VOWEL_RE.test(seg(a, i, 1) || ""),
+          afterVowel = (a, i) => VOWEL_RE.test(seg(a, i, -1) || "");
+        const isCons = (c) =>
+          /\p{L}/u.test(c) &&
+          !VOWEL_RE.test(c) &&
+          !isStress(c) &&
+          !"ːʰʲ̃ᵊ".includes(c);
+        const mk = (ch) => ({ ch, old: -1, src: -1, chg: true });
+        // rule(test, out): replace every item the test accepts by the items out() returns
+        const rule = (test, out) => (a) =>
+          a.flatMap((it, i) => (test(it.ch, i, a) ? out(it, i, a) : [it]));
+        const swap = (map, cond) =>
+          rule(
+            (c, i, a) => c in map && map[c] in vocab && (!cond || cond(a, i)),
+            (it) => [{ ...it, ch: map[it.ch], chg: true }],
+          );
+        const drop = (ch, cond) =>
+          rule(
+            (c, i, a) => c === ch && cond(a, i),
+            () => [],
+          );
+        const DEVOICE = {
+          b: "p",
+          d: "t",
+          ɡ: "k",
+          v: "f",
+          ð: "θ",
+          z: "s",
+          ʒ: "ʃ",
+          ʤ: "ʧ",
+        };
+        const FILTERS = [
+          {
+            id: "lisp",
+            label: "Lisp (frontal)",
+            note: "s→θ  z→ð",
+            run: swap({ s: "θ", z: "ð" }),
+          },
+          {
+            id: "fudd",
+            label: "Elmer Fudd",
+            note: "r→w  l→w",
+            run: swap({ ɹ: "w", l: "w" }),
+          },
+          {
+            id: "devoice",
+            label: "Devoice consonants",
+            note: "b→p d→t g→k v→f z→s …",
+            run: swap(DEVOICE),
+          },
+          {
+            id: "finaldevoice",
+            label: "Final devoicing",
+            note: "word-final b d g v z → p t k f s",
+            run: swap(DEVOICE, wordFinal),
+          },
+          {
+            id: "thstop",
+            label: "th-stopping",
+            note: "θ→t  ð→d",
+            run: swap({ θ: "t", ð: "d" }),
+          },
+          {
+            id: "thfront",
+            label: "th-fronting (Cockney)",
+            note: "θ→f  ð→v",
+            run: swap({ θ: "f", ð: "v" }),
+          },
+          {
+            id: "thsz",
+            label: "th → s / z",
+            note: "θ→s  ð→z",
+            run: swap({ θ: "s", ð: "z" }),
+          },
+          {
+            id: "hdrop",
+            label: "h-dropping",
+            note: "word-initial h removed",
+            run: drop("h", wordInitial),
+          },
+          {
+            id: "nonrhotic",
+            label: "Non-rhotic (r-dropping)",
+            note: "r not before a vowel removed",
+            run: (a) =>
+              swap({ ɚ: "ə", ɝ: "ɜ" })(
+                drop("ɹ", (x, i) => !beforeVowel(x, i))(a),
+              ),
+          },
+          {
+            id: "glottal",
+            label: "Glottal t",
+            note: "t→ʔ word-finally / between vowels",
+            run: swap(
+              { t: "ʔ" },
+              (a, i) =>
+                wordFinal(a, i) || (afterVowel(a, i) && beforeVowel(a, i)),
+            ),
+          },
+          {
+            id: "gdrop",
+            label: "g-dropping",
+            note: "-ing → -in'",
+            run: swap({ ŋ: "n" }, wordFinal),
+          },
+          {
+            id: "w2v",
+            label: "w → v",
+            note: "German / Slavic",
+            run: swap({ w: "v" }),
+          },
+          { id: "v2b", label: "v → b", note: "Spanish", run: swap({ v: "b" }) },
+          { id: "sh2ch", label: "sh → ch", note: "ʃ→ʧ", run: swap({ ʃ: "ʧ" }) },
+          {
+            id: "tense",
+            label: "Tense/lax merge",
+            note: "ɪ→i  ʊ→u (sit → seat)",
+            run: swap({ ɪ: "i", ʊ: "u" }),
+          },
+          {
+            id: "uvularr",
+            label: "Uvular r",
+            note: "ɹ→ʁ (French)",
+            run: swap({ ɹ: "ʁ" }),
+          },
+          {
+            id: "prothetic",
+            label: "Prothetic e",
+            note: "start of s+consonant gets ɛ (Spanish)",
+            run: rule(
+              (c, i, a) =>
+                c === "s" &&
+                "ɛ" in vocab &&
+                wordInitial(a, i) &&
+                isCons(seg(a, i, 1) || ""),
+              (it) => [mk("ɛ"), it],
+            ),
+          },
+          {
+            id: "finalschwa",
+            label: "Final vowel added",
+            note: "word-final consonant gets ə (Italian)",
+            run: rule(
+              (c, i, a) => isCons(c) && wordFinal(a, i) && "ə" in vocab,
+              (it) => [it, mk("ə")],
+            ),
+          },
+        ];
+        const PRESETS = {
+          "": { label: "— choose —", on: [] },
+          whisper: { label: "Whisper", on: ["devoice"], whisper: true },
+          lisp: { label: "Lisp", on: ["lisp"] },
+          fudd: { label: "Elmer Fudd (r, l → w)", on: ["fudd"] },
+          cockney: {
+            label: "Cockney",
+            on: ["thfront", "hdrop", "glottal", "nonrhotic"],
+          },
+          nonrhotic: { label: "Non-rhotic (British-like)", on: ["nonrhotic"] },
+          german: {
+            label: "German accent",
+            on: ["w2v", "thsz", "finaldevoice"],
+          },
+          french: { label: "French accent", on: ["thsz", "hdrop", "uvularr"] },
+          spanish: {
+            label: "Spanish accent",
+            on: ["v2b", "sh2ch", "tense", "prothetic"],
+          },
+          italian: { label: "Italian accent", on: ["finalschwa", "hdrop"] },
+          southern: { label: "g-dropping (“goin’”)", on: ["gdrop"] },
+        };
+        const selectedFilters = () =>
+          FILTERS.filter((f) => $("flt-" + f.id).checked);
+        const runFilters = (items) =>
+          selectedFilters().reduce((acc, f) => f.run(acc), items);
+        function saveFilters() {
+          try {
+            localStorage.setItem(
+              "kp-filters",
+              JSON.stringify({
+                on: selectedFilters().map((f) => f.id),
+                whisper: $("whisper").checked,
+                auto: $("fAuto").checked,
+              }),
+            );
+          } catch {}
+        }
+        function buildFilters() {
+          const list = $("fList"),
+            pre = $("fPreset");
+          for (const [k, v] of Object.entries(PRESETS))
+            pre.append(new Option(v.label, k));
+          for (const f of FILTERS) {
+            const l = document.createElement("label");
+            l.innerHTML =
+              '<input type="checkbox"><b style="font-weight:500"></b><span></span>';
+            l.querySelector("input").id = "flt-" + f.id;
+            l.querySelector("b").textContent = f.label;
+            l.querySelector("span").textContent = f.note;
+            list.append(l);
+          }
+          try {
+            const sv = JSON.parse(localStorage.getItem("kp-filters") || "null");
+            if (sv) {
+              for (const id of sv.on || [])
+                if ($("flt-" + id)) $("flt-" + id).checked = true;
+              $("whisper").checked = !!sv.whisper;
+              $("fAuto").checked = !!sv.auto;
+            }
+          } catch {}
+          pre.onchange = () => {
+            const pr = PRESETS[pre.value];
+            if (!pr || !pre.value) return;
+            for (const f of FILTERS)
+              $("flt-" + f.id).checked = pr.on.includes(f.id);
+            $("whisper").checked = !!pr.whisper;
+            saveFilters();
+            if (S) scheduleRender();
+          };
+          list.addEventListener("change", saveFilters);
+          $("fAuto").onchange = saveFilters;
+          $("whisper").onchange = () => {
+            saveFilters();
+            if (S) scheduleRender();
+          };
+          $("fApply").onclick = applyFilters;
+          $("fRestore").onclick = async () => {
+            if (!S || S.busy) return;
+            await restorePhonemes();
+            scheduleRender();
+            $("fInfo").textContent = "Original phonemes restored.";
+          };
+        }
+        async function applyFilters() {
+          if (!S || S.busy) return;
+          if (!selectedFilters().length) {
+            $("fInfo").textContent = "Pick at least one filter.";
+            return;
+          }
+          let items = [];
+          for (let t = 1; t < S.T - 1; t++)
+            items.push({ ch: S.chars[t], old: t, src: S.src[t] });
+          const before = items.map((i) => i.ch).join("");
+          items = runFilters(items);
+          const after = items.map((i) => i.ch).join("");
+          if (items.length > (M.context_length || 512) - 2)
+            items = items.slice(0, (M.context_length || 512) - 2);
+          if (after === before) {
+            $("fInfo").textContent =
+              "No phonemes in this sentence match the selected filters.";
+            return;
+          }
+          for (const it of items)
+            if (it.chg && it.old >= 0) S.durOv[it.old] = NaN; // a new sound has its own length
+          const padA = 0,
+            padB = S.T - 1;
+          await structural(
+            [padA, ...items.map((i) => i.old), padB],
+            ["", ...items.map((i) => i.ch), ""],
+            [S.ids[padA], ...items.map((i) => vocab[i.ch]), S.ids[padB]],
+            [S.src[padA], ...items.map((i) => i.src), S.src[padB]],
+          );
+          const changed = items.filter((i) => i.chg).length,
+            removed =
+              S.orig.length - 2 - items.filter((i) => i.src >= 0).length;
+          $("fInfo").textContent =
+            `Changed ${changed} phoneme${changed === 1 ? "" : "s"}` +
+            (removed > 0 ? `, removed ${removed}` : "") +
+            ".";
+        }
+        buildFilters();
 
         /* global controls */
         const fmt = {
@@ -1569,6 +3949,8 @@
           S.semi.fill(0);
           S.eoff.fill(0);
           S.drawn.fill(NaN);
+          S.nm.fill(NaN);
+          S.rel.fill(NaN);
           $("shift").value = 0;
           $("range").value = 1;
           $("egain").value = 0;
@@ -1586,17 +3968,24 @@
         };
         $("resetAll").onclick = async () => {
           if (!S) return;
+          await restorePhonemes();
           $("resetPitch").onclick();
           await $("resetTime").onclick();
         };
 
         // try the default folder automatically when served over http
-        if (location.protocol.startsWith("http"))
+        if (location.protocol.startsWith("http")) {
+          // local folder if there is one; otherwise, if a previous visit already downloaded the models, load them from
+          // the browser cache (no download). A first visit still waits for the button.
+          const fromCacheIfAny = async () => {
+            if (await inBrowserCache()) fromUrl();
+          };
           fetch(LOCAL_BASE + "manifest.json", { method: "HEAD" })
-            .then((r) => {
-              if (goodResponse(r)) fromUrl([LOCAL_BASE]); // only auto-load a local copy; the Hugging Face download waits for the button
-            })
-            .catch(() => {});
+            .then((r) =>
+              goodResponse(r) ? fromUrl([LOCAL_BASE]) : fromCacheIfAny(),
+            )
+            .catch(fromCacheIfAny);
+        }
       }
     </script>
   </body>
